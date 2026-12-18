@@ -1,0 +1,719 @@
+=== E01
+db: SALES
+src: Đề cuối kỳ 2025-2026 · Câu 26a
+pts: 1
+pat: never
+en: Write an SQL query to list all customers who have never placed any orders.
+vi: Viết truy vấn liệt kê các khách hàng chưa từng mua hàng.
+--- sql
+SELECT *
+FROM Customers C
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM Orders O
+    WHERE O.CustomerID = C.CustomerID
+);
+--- why
+"Chưa từng mua" = không tồn tại đơn hàng nào của khách đó, nên dùng NOT EXISTS.
+Truy vấn con nối với truy vấn ngoài qua O.CustomerID = C.CustomerID (truy vấn con tương quan).
+SELECT 1 chỉ để kiểm tra có dòng hay không, chọn cột nào cũng được.
+Cách 2: LEFT JOIN Orders O ON ... WHERE O.OrderID IS NULL.
+--- rubric
+Lấy dữ liệu từ bảng Customers
+Dùng NOT EXISTS (hoặc LEFT JOIN ... IS NULL / NOT IN)
+Điều kiện nối O.CustomerID = C.CustomerID
+Cú pháp chạy được, có dấu chấm phẩy
+--- test
+SELECT CustomerID FROM Customers C WHERE NOT EXISTS (SELECT 1 FROM Orders O WHERE O.CustomerID = C.CustomerID);
+
+=== E02
+db: SALES
+src: Đề cuối kỳ 2025-2026 · Câu 26b
+pts: 1
+pat: top
+en: Write an SQL query to list the top 3 products with the highest total quantity sold.
+vi: Viết truy vấn liệt kê 3 sản phẩm được bán với số lượng nhiều nhất.
+--- sql
+SELECT TOP 3 P.ProductID, P.ProductName, SUM(OI.Quantity) AS TotalSold
+FROM Products P
+JOIN OrderItems OI ON P.ProductID = OI.ProductID
+GROUP BY P.ProductID, P.ProductName
+ORDER BY TotalSold DESC;
+--- why
+Số lượng bán nằm ở OrderItems, tên sản phẩm nằm ở Products, nên phải JOIN.
+GROUP BY theo sản phẩm, SUM(OI.Quantity) ra tổng số lượng bán của từng sản phẩm.
+ORDER BY ... DESC để xếp từ nhiều đến ít, rồi TOP 3 lấy 3 dòng đầu.
+Mọi cột trong SELECT không nằm trong hàm gộp (ProductID, ProductName) đều phải có trong GROUP BY.
+--- rubric
+JOIN Products với OrderItems đúng khóa
+SUM(Quantity) + GROUP BY đủ cột
+ORDER BY tổng DESC
+TOP 3
+--- test
+SELECT TOP 3 P.ProductID, P.ProductName, SUM(OI.Quantity) AS TotalSold FROM Products P JOIN OrderItems OI ON P.ProductID = OI.ProductID GROUP BY P.ProductID, P.ProductName ORDER BY TotalSold DESC;
+
+=== E03
+db: SALES
+src: Đề cuối kỳ 2025-2026 · Câu 26c
+pts: 1
+pat: trig
+en: Create a trigger to ensure that the order date is not later than the current date when inserting a new order.
+vi: Viết trigger kiểm tra ngày hóa đơn không được sau ngày hiện tại khi thêm một hóa đơn mới.
+--- sql
+CREATE TRIGGER trg_CheckOrderDate
+ON Orders
+AFTER INSERT
+AS
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM inserted
+        WHERE OrderDate > CAST(GETDATE() AS DATE)
+    )
+    BEGIN
+        RAISERROR ('OrderDate cannot be in the future.', 16, 1);
+        ROLLBACK TRANSACTION;
+    END
+END;
+--- why
+"Khi thêm" nên viết AFTER INSERT trên bảng Orders.
+Dòng vừa thêm nằm trong bảng ảo inserted; tìm xem có dòng nào sai điều kiện.
+CAST(GETDATE() AS DATE) bỏ phần giờ, để đơn đặt trong ngày hôm nay không bị chặn nhầm.
+Có dòng sai thì báo lỗi bằng RAISERROR và hủy thao tác bằng ROLLBACK TRANSACTION.
+--- rubric
+CREATE TRIGGER ... ON Orders AFTER INSERT
+Đọc dữ liệu từ bảng inserted
+Điều kiện OrderDate > ngày hiện tại (GETDATE)
+RAISERROR + ROLLBACK TRANSACTION
+--- test
+BEGIN TRY INSERT INTO Orders VALUES (900, 1, DATEADD(DAY, 5, GETDATE()), NULL); END TRY BEGIN CATCH PRINT 'BLOCKED OK: ' + ERROR_MESSAGE(); END CATCH
+INSERT INTO Orders VALUES (901, 1, CAST(GETDATE() AS DATE), NULL); PRINT 'TODAY OK';
+
+=== E04
+db: SALES
+src: Đề cuối kỳ 2025-2026 · Câu 26d
+pts: 1
+pat: proc
+en: Create a stored procedure to calculate the total amount for each order item.
+vi: Viết thủ tục tính thành tiền cho mỗi chi tiết hóa đơn.
+--- sql
+CREATE PROCEDURE sp_CalculateLineTotal
+AS
+BEGIN
+    SELECT OI.OrderID, OI.ProductID, OI.Quantity, P.ListPrice, OI.Discount,
+           OI.Quantity * P.ListPrice * (1 - OI.Discount) AS LineTotal
+    FROM OrderItems OI
+    JOIN Products P ON OI.ProductID = P.ProductID;
+END;
+--- why
+Thành tiền = Số lượng × Đơn giá × (1 − Giảm giá). Discount lưu dạng 0.10 = 10%.
+Đơn giá ListPrice nằm ở Products nên phải JOIN theo ProductID.
+"Mỗi chi tiết hóa đơn" nghĩa là từng dòng OrderItems, không cần GROUP BY.
+Gọi thủ tục: EXEC sp_CalculateLineTotal;
+--- rubric
+CREATE PROCEDURE ... AS BEGIN ... END
+JOIN OrderItems với Products
+Công thức Quantity * ListPrice * (1 - Discount)
+Đặt bí danh cột LineTotal, chạy được bằng EXEC
+--- test
+EXEC sp_CalculateLineTotal;
+
+=== E05
+db: LIBRARY
+src: Ngân hàng đề cuối kỳ · Tự luận 1
+pts: 1
+pat: having
+en: Write an SQL query to list each reader's full name and the number of loans not yet returned, only for readers who have at least 2 such loans.
+vi: Viết truy vấn liệt kê tên độc giả và số lượt mượn chưa trả, chỉ lấy độc giả có từ 2 lượt trở lên.
+--- sql
+SELECT R.ReaderID, R.FullName, COUNT(*) AS UnreturnedLoans
+FROM Readers R
+JOIN Loans L ON R.ReaderID = L.ReaderID
+WHERE L.ReturnDate IS NULL
+GROUP BY R.ReaderID, R.FullName
+HAVING COUNT(*) >= 2;
+--- why
+"Chưa trả" = ReturnDate IS NULL. Đây là điều kiện trên từng dòng nên đặt ở WHERE.
+GROUP BY theo độc giả rồi COUNT(*) đếm số lượt.
+"Từ 2 trở lên" là điều kiện trên nhóm, nên đặt ở HAVING COUNT(*) >= 2 (chú ý >= chứ không phải >).
+--- rubric
+JOIN Readers với Loans
+WHERE ReturnDate IS NULL
+GROUP BY độc giả + COUNT
+HAVING COUNT(*) >= 2
+--- test
+SELECT R.ReaderID, R.FullName, COUNT(*) AS UnreturnedLoans FROM Readers R JOIN Loans L ON R.ReaderID = L.ReaderID WHERE L.ReturnDate IS NULL GROUP BY R.ReaderID, R.FullName HAVING COUNT(*) >= 2;
+
+=== E06
+db: LIBRARY
+src: Ngân hàng đề cuối kỳ · Tự luận 2
+pts: 1
+pat: never
+en: Write an SQL query to list all readers who have never borrowed a book.
+vi: Viết truy vấn liệt kê các độc giả chưa từng mượn sách.
+--- sql
+SELECT *
+FROM Readers R
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM Loans L
+    WHERE L.ReaderID = R.ReaderID
+);
+--- why
+Cùng khuôn với câu 26a: "chưa từng" thì dùng NOT EXISTS.
+Chỉ cần kiểm tra bảng Loans, không cần LoanDetails.
+--- rubric
+Lấy dữ liệu từ Readers
+NOT EXISTS (hoặc LEFT JOIN ... IS NULL)
+Nối L.ReaderID = R.ReaderID
+Cú pháp đúng
+--- test
+SELECT ReaderID FROM Readers R WHERE NOT EXISTS (SELECT 1 FROM Loans L WHERE L.ReaderID = R.ReaderID);
+
+=== E07
+db: LIBRARY
+src: Ngân hàng đề cuối kỳ · Tự luận 3
+pts: 1
+pat: proc
+en: Create a stored procedure that receives a LoanID and returns the total fine of that loan, where fine = LateDays * FinePerDay.
+vi: Viết thủ tục nhận mã lượt mượn (LoanID) và trả về tổng tiền phạt của lượt mượn đó, với tiền phạt = LateDays × FinePerDay.
+--- sql
+CREATE PROCEDURE sp_GetLoanFine
+    @LoanID INT
+AS
+BEGIN
+    SELECT LD.LoanID,
+           SUM(LD.LateDays * B.FinePerDay) AS TotalFine
+    FROM LoanDetails LD
+    JOIN Books B ON LD.BookID = B.BookID
+    WHERE LD.LoanID = @LoanID
+    GROUP BY LD.LoanID;
+END;
+--- why
+Tham số đầu vào khai báo @LoanID INT ngay sau tên thủ tục.
+Một lượt mượn có nhiều sách, nên tiền phạt từng sách là LateDays × FinePerDay, rồi SUM lại.
+FinePerDay nằm ở Books nên phải JOIN theo BookID.
+Gọi thủ tục: EXEC sp_GetLoanFine @LoanID = 1;
+--- rubric
+Khai báo tham số @LoanID
+JOIN LoanDetails với Books
+SUM(LateDays * FinePerDay)
+WHERE LoanID = @LoanID
+--- test
+EXEC sp_GetLoanFine @LoanID = 1;
+EXEC sp_GetLoanFine @LoanID = 3;
+
+=== E08
+db: LIBRARY
+src: Ngân hàng đề cuối kỳ · Tự luận 4
+pts: 1
+pat: trig
+en: Create a trigger to ensure that LateDays is not negative when inserting or updating a loan detail.
+vi: Viết trigger kiểm tra số ngày trễ (LateDays) không được âm khi thêm hoặc sửa chi tiết mượn.
+--- sql
+CREATE TRIGGER trg_CheckLateDays
+ON LoanDetails
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    IF EXISTS (SELECT 1 FROM inserted WHERE LateDays < 0)
+    BEGIN
+        RAISERROR ('LateDays cannot be negative.', 16, 1);
+        ROLLBACK TRANSACTION;
+    END
+END;
+--- why
+"Thêm hoặc sửa" thì viết AFTER INSERT, UPDATE.
+Khi UPDATE, giá trị mới cũng nằm trong inserted, nên chỉ cần kiểm tra inserted.
+"Không được âm" thì dòng sai là LateDays < 0.
+--- rubric
+ON LoanDetails AFTER INSERT, UPDATE
+Kiểm tra bảng inserted
+Điều kiện LateDays < 0
+RAISERROR + ROLLBACK TRANSACTION
+--- test
+BEGIN TRY UPDATE LoanDetails SET LateDays = -1 WHERE LoanID = 1 AND BookID = 1; END TRY BEGIN CATCH PRINT 'BLOCKED OK: ' + ERROR_MESSAGE(); END CATCH
+UPDATE LoanDetails SET LateDays = 2 WHERE LoanID = 1 AND BookID = 1; PRINT 'VALID OK';
+
+=== E09
+db: GYM
+src: Ngân hàng đề cuối kỳ · Tự luận 5
+pts: 1
+pat: never
+en: Write an SQL query to list all classes that no member has subscribed to.
+vi: Viết truy vấn liệt kê các lớp chưa có hội viên nào đăng ký.
+--- sql
+SELECT *
+FROM Classes C
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM SubscriptionDetails SD
+    WHERE SD.ClassID = C.ClassID
+);
+--- why
+Lớp gắn với lượt đăng ký qua bảng SubscriptionDetails (có cột ClassID).
+"Chưa có ai đăng ký" = không tồn tại dòng nào trong SubscriptionDetails của lớp đó.
+--- rubric
+Lấy dữ liệu từ Classes
+NOT EXISTS trên SubscriptionDetails
+Nối SD.ClassID = C.ClassID
+Cú pháp đúng
+--- test
+SELECT ClassID FROM Classes C WHERE NOT EXISTS (SELECT 1 FROM SubscriptionDetails SD WHERE SD.ClassID = C.ClassID);
+
+=== E10
+db: GYM
+src: Ngân hàng đề cuối kỳ · Tự luận 6
+pts: 1
+pat: top
+en: Write an SQL query to list the top 3 classes with the highest total number of sessions sold.
+vi: Viết truy vấn liệt kê 3 lớp có tổng số buổi bán ra nhiều nhất.
+--- sql
+SELECT TOP 3 C.ClassID, C.ClassName, SUM(SD.Sessions) AS TotalSessions
+FROM Classes C
+JOIN SubscriptionDetails SD ON C.ClassID = SD.ClassID
+GROUP BY C.ClassID, C.ClassName
+ORDER BY TotalSessions DESC;
+--- why
+Giống hệt câu 26b, chỉ đổi tên bảng: Products thành Classes, OrderItems thành SubscriptionDetails, Quantity thành Sessions.
+--- rubric
+JOIN Classes với SubscriptionDetails
+SUM(Sessions) + GROUP BY
+ORDER BY ... DESC
+TOP 3
+--- test
+SELECT TOP 3 C.ClassID, C.ClassName, SUM(SD.Sessions) AS TotalSessions FROM Classes C JOIN SubscriptionDetails SD ON C.ClassID = SD.ClassID GROUP BY C.ClassID, C.ClassName ORDER BY TotalSessions DESC;
+
+=== E11
+db: GYM
+src: Ngân hàng đề cuối kỳ · Tự luận 7
+pts: 1
+pat: proc
+en: Create a stored procedure that receives a MemberID and returns the total amount that member has paid.
+vi: Viết thủ tục nhận mã hội viên (MemberID) và trả về tổng tiền hội viên đó đã trả.
+--- sql
+CREATE PROCEDURE sp_GetMemberTotal
+    @MemberID INT
+AS
+BEGIN
+    SELECT @MemberID AS MemberID,
+           ISNULL(SUM(SD.Sessions * C.PricePerSession * (1 - SD.Discount)), 0) AS TotalPaid
+    FROM Subscriptions S
+    JOIN SubscriptionDetails SD ON S.SubscriptionID = SD.SubscriptionID
+    JOIN Classes C ON SD.ClassID = C.ClassID
+    WHERE S.MemberID = @MemberID;
+END;
+--- why
+Đường đi dữ liệu: Members → Subscriptions → SubscriptionDetails → Classes. MemberID nằm ở Subscriptions nên không cần JOIN Members.
+Tiền một dòng = Sessions × PricePerSession × (1 − Discount), rồi SUM lại cho cả hội viên.
+ISNULL(..., 0): hội viên chưa đăng ký gì thì trả 0 thay vì NULL. Có thì được thêm điểm, thiếu vẫn đủ ý chính.
+Gọi thủ tục: EXEC sp_GetMemberTotal @MemberID = 1;
+--- rubric
+Khai báo tham số @MemberID
+JOIN đủ 3 bảng Subscriptions, SubscriptionDetails, Classes
+SUM(Sessions * PricePerSession * (1 - Discount))
+WHERE MemberID = @MemberID
+--- test
+EXEC sp_GetMemberTotal @MemberID = 1;
+EXEC sp_GetMemberTotal @MemberID = 4;
+
+=== E12
+db: GYM
+src: Ngân hàng đề cuối kỳ · Tự luận 8
+pts: 1
+pat: trig
+en: Create a trigger to ensure that Sessions is greater than 0 when inserting a new subscription detail.
+vi: Viết trigger kiểm tra số buổi (Sessions) phải lớn hơn 0 khi thêm một chi tiết đăng ký mới.
+--- sql
+CREATE TRIGGER trg_CheckSessions
+ON SubscriptionDetails
+AFTER INSERT
+AS
+BEGIN
+    IF EXISTS (SELECT 1 FROM inserted WHERE Sessions <= 0)
+    BEGIN
+        RAISERROR ('Sessions must be greater than 0.', 16, 1);
+        ROLLBACK TRANSACTION;
+    END
+END;
+--- why
+Yêu cầu "phải lớn hơn 0", nên dòng SAI là Sessions <= 0. Luôn viết điều kiện của dòng sai.
+--- rubric
+ON SubscriptionDetails AFTER INSERT
+Kiểm tra inserted
+Điều kiện Sessions <= 0
+RAISERROR + ROLLBACK TRANSACTION
+--- test
+BEGIN TRY INSERT INTO SubscriptionDetails VALUES (3, 4, 0, 0); END TRY BEGIN CATCH PRINT 'BLOCKED OK: ' + ERROR_MESSAGE(); END CATCH
+INSERT INTO SubscriptionDetails VALUES (3, 4, 5, 0); PRINT 'VALID OK';
+
+=== E13
+db: COFFEE
+src: Ngân hàng đề cuối kỳ · Tự luận 9
+pts: 1
+pat: having
+en: Write an SQL query to list each customer's full name and the total number of drinks ordered, only for customers who ordered at least 20 drinks.
+vi: Viết truy vấn liệt kê tên khách hàng và tổng số đồ uống đã đặt, chỉ lấy khách đặt từ 20 ly trở lên.
+--- sql
+SELECT C.CustomerID, C.FullName, SUM(OD.Quantity) AS TotalDrinks
+FROM Customers C
+JOIN Orders O ON C.CustomerID = O.CustomerID
+JOIN OrderDetails OD ON O.OrderID = OD.OrderID
+GROUP BY C.CustomerID, C.FullName
+HAVING SUM(OD.Quantity) >= 20;
+--- why
+Số ly nằm ở OrderDetails; muốn biết của khách nào thì phải đi qua Orders, nên JOIN 3 bảng.
+"Tổng số đồ uống" là SUM(Quantity), không phải COUNT. COUNT chỉ đếm số dòng.
+"Từ 20 trở lên" thì HAVING SUM(...) >= 20.
+--- rubric
+JOIN Customers → Orders → OrderDetails
+SUM(Quantity) + GROUP BY
+HAVING SUM(Quantity) >= 20
+Cột tên khách có trong GROUP BY
+--- test
+SELECT C.CustomerID, C.FullName, SUM(OD.Quantity) AS TotalDrinks FROM Customers C JOIN Orders O ON C.CustomerID = O.CustomerID JOIN OrderDetails OD ON O.OrderID = OD.OrderID GROUP BY C.CustomerID, C.FullName HAVING SUM(OD.Quantity) >= 20;
+
+=== E14
+db: COFFEE
+src: Ngân hàng đề cuối kỳ · Tự luận 10
+pts: 1
+pat: never
+en: Write an SQL query to list all drinks that have never been ordered.
+vi: Viết truy vấn liệt kê các đồ uống chưa từng được đặt.
+--- sql
+SELECT *
+FROM Drinks D
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM OrderDetails OD
+    WHERE OD.DrinkID = D.DrinkID
+);
+--- why
+Đồ uống được đặt thì xuất hiện trong OrderDetails. Không có dòng nào nghĩa là chưa từng được đặt.
+--- rubric
+Lấy dữ liệu từ Drinks
+NOT EXISTS trên OrderDetails
+Nối OD.DrinkID = D.DrinkID
+Cú pháp đúng
+--- test
+SELECT DrinkID FROM Drinks D WHERE NOT EXISTS (SELECT 1 FROM OrderDetails OD WHERE OD.DrinkID = D.DrinkID);
+
+=== E15
+db: COFFEE
+src: Ngân hàng đề cuối kỳ · Tự luận 11
+pts: 1
+pat: proc
+en: Create a stored procedure that receives a CustomerID and returns the total amount that customer has spent.
+vi: Viết thủ tục nhận mã khách hàng (CustomerID) và trả về tổng tiền khách đó đã chi.
+--- sql
+CREATE PROCEDURE sp_GetCustomerSpending
+    @CustomerID INT
+AS
+BEGIN
+    SELECT @CustomerID AS CustomerID,
+           ISNULL(SUM(OD.Quantity * D.Price * (1 - OD.Discount)), 0) AS TotalSpent
+    FROM Orders O
+    JOIN OrderDetails OD ON O.OrderID = OD.OrderID
+    JOIN Drinks D ON OD.DrinkID = D.DrinkID
+    WHERE O.CustomerID = @CustomerID;
+END;
+--- why
+Cùng khuôn với câu GYM: Orders → OrderDetails → Drinks, công thức Quantity × Price × (1 − Discount).
+Gọi thủ tục: EXEC sp_GetCustomerSpending @CustomerID = 1;
+--- rubric
+Khai báo tham số @CustomerID
+JOIN Orders, OrderDetails, Drinks
+SUM(Quantity * Price * (1 - Discount))
+WHERE CustomerID = @CustomerID
+--- test
+EXEC sp_GetCustomerSpending @CustomerID = 1;
+
+=== E16
+db: COFFEE
+src: Ngân hàng đề cuối kỳ · Tự luận 12
+pts: 1
+pat: trig
+en: Create a trigger to ensure that the discount is between 0 and 0.5 when inserting a new order detail.
+vi: Viết trigger kiểm tra giảm giá phải nằm trong khoảng 0 đến 0.5 khi thêm một chi tiết đơn hàng mới.
+--- sql
+CREATE TRIGGER trg_CheckDiscount
+ON OrderDetails
+AFTER INSERT
+AS
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM inserted
+        WHERE Discount NOT BETWEEN 0 AND 0.5
+    )
+    BEGIN
+        RAISERROR ('Discount must be between 0 and 0.5.', 16, 1);
+        ROLLBACK TRANSACTION;
+    END
+END;
+--- why
+Dòng sai là dòng nằm NGOÀI khoảng: NOT BETWEEN 0 AND 0.5, hoặc Discount < 0 OR Discount > 0.5.
+BETWEEN lấy cả hai đầu, nên 0 và 0.5 vẫn hợp lệ.
+--- rubric
+ON OrderDetails AFTER INSERT
+Kiểm tra inserted
+Điều kiện NOT BETWEEN 0 AND 0.5 (hoặc < 0 OR > 0.5)
+RAISERROR + ROLLBACK TRANSACTION
+--- test
+BEGIN TRY INSERT INTO OrderDetails VALUES (2, 3, 1, 0.6); END TRY BEGIN CATCH PRINT 'BLOCKED OK: ' + ERROR_MESSAGE(); END CATCH
+INSERT INTO OrderDetails VALUES (2, 4, 1, 0.5); PRINT 'VALID OK';
+
+=== E17
+db: BOOKING
+src: Đề cuối kỳ 2022-2023 · Phần 3, Q1.1
+pts: 0.5
+pat: join
+en: Write a SQL statement to list CUSTOMER_ID, FIRSTNAME, LASTNAME, FLIGHT_ID, CLASS, AIRLINE, NUM_OF_SEATS, and DEPARTURE where DEPARTURE is 'Da Nang(DAD)'.
+vi: Viết câu lệnh liệt kê CUSTOMER_ID, FIRSTNAME, LASTNAME, FLIGHT_ID, CLASS, AIRLINE, NUM_OF_SEATS và DEPARTURE của các chuyến có điểm đi là 'Da Nang(DAD)'.
+--- sql
+SELECT C.CUSTOMER_ID, C.FIRSTNAME, C.LASTNAME,
+       B.FLIGHT_ID, B.CLASS, F.AIRLINE, F.NUM_OF_SEATS, F.DEPARTURE
+FROM CUSTOMER C
+JOIN BOOKING B ON C.CUSTOMER_ID = B.CUSTOMER_ID
+JOIN FLIGHT F ON B.FLIGHT_ID = F.FLIGHT_ID
+WHERE F.DEPARTURE = 'Da Nang(DAD)';
+--- why
+Các cột cần lấy nằm ở cả 3 bảng, nên JOIN CUSTOMER → BOOKING → FLIGHT.
+FLIGHT_ID có ở cả BOOKING và FLIGHT, nên phải ghi rõ bí danh (B.FLIGHT_ID) để không bị lỗi "ambiguous column".
+--- rubric
+JOIN đủ 3 bảng
+Điều kiện nối đúng khóa ngoại
+WHERE DEPARTURE = 'Da Nang(DAD)'
+Ghi rõ bí danh cho cột trùng tên
+--- test
+SELECT C.CUSTOMER_ID, B.FLIGHT_ID, F.DEPARTURE FROM CUSTOMER C JOIN BOOKING B ON C.CUSTOMER_ID = B.CUSTOMER_ID JOIN FLIGHT F ON B.FLIGHT_ID = F.FLIGHT_ID WHERE F.DEPARTURE = 'Da Nang(DAD)';
+
+=== E18
+db: BOOKING
+src: Đề cuối kỳ 2022-2023 · Phần 3, Q1.2
+pts: 0.5
+pat: having
+en: Write a SQL statement to list CUSTOMER_ID, FIRSTNAME, and LASTNAME of customers who have booked both flights PA551 and VN745.
+vi: Viết câu lệnh liệt kê CUSTOMER_ID, FIRSTNAME, LASTNAME của các khách đã đặt CẢ HAI chuyến PA551 và VN745.
+--- sql
+SELECT C.CUSTOMER_ID, C.FIRSTNAME, C.LASTNAME
+FROM CUSTOMER C
+JOIN BOOKING B ON C.CUSTOMER_ID = B.CUSTOMER_ID
+WHERE B.FLIGHT_ID IN ('PA551', 'VN745')
+GROUP BY C.CUSTOMER_ID, C.FIRSTNAME, C.LASTNAME
+HAVING COUNT(DISTINCT B.FLIGHT_ID) = 2;
+--- why
+Bẫy: viết WHERE FLIGHT_ID = 'PA551' AND FLIGHT_ID = 'VN745' sẽ không ra dòng nào, vì một dòng chỉ có một chuyến.
+Cách đúng: lấy các dòng thuộc 1 trong 2 chuyến (IN), gom theo khách, rồi giữ khách có đủ 2 chuyến khác nhau.
+Cách 2: (SELECT ... WHERE FLIGHT_ID = 'PA551') INTERSECT (SELECT ... WHERE FLIGHT_ID = 'VN745').
+--- rubric
+JOIN CUSTOMER với BOOKING
+WHERE FLIGHT_ID IN ('PA551', 'VN745')
+GROUP BY khách
+HAVING COUNT(DISTINCT FLIGHT_ID) = 2
+--- test
+SELECT C.CUSTOMER_ID FROM CUSTOMER C JOIN BOOKING B ON C.CUSTOMER_ID = B.CUSTOMER_ID WHERE B.FLIGHT_ID IN ('PA551', 'VN745') GROUP BY C.CUSTOMER_ID, C.FIRSTNAME, C.LASTNAME HAVING COUNT(DISTINCT B.FLIGHT_ID) = 2;
+
+=== E19
+db: BOOKING
+src: Đề cuối kỳ 2022-2023 · Phần 3, Q2
+pts: 1.5
+pat: proc
+en: Write a stored procedure: input argument CUSTOMER_ID; print the message "The number of bookings for the customer named X is Y", where X = FIRSTNAME + ' ' + LASTNAME and Y is the total number of bookings.
+vi: Viết thủ tục nhận CUSTOMER_ID và in ra câu "The number of bookings for the customer named X is Y", trong đó X = FIRSTNAME + ' ' + LASTNAME, Y là tổng số lượt đặt vé của khách.
+--- sql
+CREATE PROCEDURE sp_CountBookings
+    @CustomerID VARCHAR(10)
+AS
+BEGIN
+    DECLARE @Name VARCHAR(100), @Total INT;
+
+    SELECT @Name = FIRSTNAME + ' ' + LASTNAME
+    FROM CUSTOMER
+    WHERE CUSTOMER_ID = @CustomerID;
+
+    IF @Name IS NULL
+    BEGIN
+        PRINT 'Customer does not exist.';
+        RETURN;
+    END
+
+    SELECT @Total = COUNT(*)
+    FROM BOOKING
+    WHERE CUSTOMER_ID = @CustomerID;
+
+    PRINT 'The number of bookings for the customer named ' + @Name
+        + ' is ' + CAST(@Total AS VARCHAR(10));
+END;
+--- why
+Khai báo biến bằng DECLARE, gán giá trị bằng SELECT @biến = ...
+In câu thông báo bằng PRINT. Số phải CAST sang VARCHAR trước khi nối với chuỗi, nếu không sẽ bị lỗi chuyển kiểu.
+Phần kiểm tra khách không tồn tại là điểm cộng, giúp câu trả lời chặt chẽ hơn.
+Gọi thủ tục: EXEC sp_CountBookings @CustomerID = 'KH01';
+--- rubric
+Tham số @CustomerID + DECLARE biến
+Lấy họ tên FIRSTNAME + ' ' + LASTNAME
+COUNT(*) số lượt đặt của khách
+PRINT câu thông báo, có CAST số sang chuỗi
+--- test
+EXEC sp_CountBookings @CustomerID = 'KH01';
+EXEC sp_CountBookings @CustomerID = 'KH99';
+
+=== E20
+db: BOOKING
+src: Đề cuối kỳ 2022-2023 · Phần 3, Q3
+pts: 1.5
+pat: trig
+en: Write a trigger to create a constraint: the maximum number of first-class seats on each flight is 2 (CLASS = 'first').
+vi: Viết trigger tạo ràng buộc: mỗi chuyến bay có tối đa 2 ghế hạng nhất (CLASS = 'first').
+--- sql
+CREATE TRIGGER trg_MaxFirstClass
+ON BOOKING
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    IF EXISTS (
+        SELECT B.FLIGHT_ID
+        FROM BOOKING B
+        WHERE B.CLASS = 'first'
+          AND B.FLIGHT_ID IN (SELECT FLIGHT_ID FROM inserted)
+        GROUP BY B.FLIGHT_ID
+        HAVING COUNT(*) > 2
+    )
+    BEGIN
+        RAISERROR ('Each flight can have at most 2 first-class seats.', 16, 1);
+        ROLLBACK TRANSACTION;
+    END
+END;
+--- why
+Khác các trigger kiểm tra một dòng: lần này phải ĐẾM trong cả bảng BOOKING.
+Trigger AFTER chạy khi dòng mới đã nằm trong bảng, nên đếm thấy hơn 2 thì đã vượt mức.
+Chỉ đếm các chuyến vừa bị ảnh hưởng (FLIGHT_ID IN inserted), không cần quét mọi chuyến.
+--- rubric
+ON BOOKING AFTER INSERT (, UPDATE)
+Đếm CLASS = 'first' theo FLIGHT_ID
+HAVING COUNT(*) > 2 cho các chuyến trong inserted
+RAISERROR + ROLLBACK TRANSACTION
+--- test
+INSERT INTO BOOKING VALUES ('T1', 'KH01', 'SA311', 'first'); PRINT 'FIRST #1 OK';
+INSERT INTO BOOKING VALUES ('T2', 'KH02', 'SA311', 'first'); PRINT 'FIRST #2 OK';
+BEGIN TRY INSERT INTO BOOKING VALUES ('T3', 'KH03', 'SA311', 'first'); END TRY BEGIN CATCH PRINT 'BLOCKED OK: ' + ERROR_MESSAGE(); END CATCH
+
+=== E21
+db: SHOP
+src: Đề giữa kỳ 2023-2024 · Câu 26.1
+pts: 1
+pat: tran
+en: Write a transaction statement to aggregate the total revenue of each employee. Set the appropriate isolation level for the transaction.
+vi: Viết một giao dịch tính tổng doanh thu của từng nhân viên. Đặt mức cô lập phù hợp cho giao dịch.
+--- sql
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+BEGIN TRANSACTION;
+    SELECT E.emp_id, E.emp_name,
+           SUM(P.price * I.inv_quantity) AS TotalRevenue
+    FROM Employee E
+    JOIN Invoice I ON E.emp_id = I.emp_id
+    JOIN Product P ON I.prod_id = P.prod_id
+    GROUP BY E.emp_id, E.emp_name;
+COMMIT TRANSACTION;
+--- why
+SET TRANSACTION ISOLATION LEVEL phải đặt TRƯỚC BEGIN TRANSACTION.
+Chỉ đọc để làm báo cáo nên READ COMMITTED (mặc định) là đủ: không đọc phải dữ liệu chưa COMMIT mà vẫn nhanh.
+Doanh thu = price × inv_quantity, SUM theo từng nhân viên.
+--- rubric
+SET TRANSACTION ISOLATION LEVEL hợp lý
+BEGIN TRANSACTION ... COMMIT
+JOIN 3 bảng + SUM(price * inv_quantity)
+GROUP BY nhân viên
+--- test
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED; BEGIN TRANSACTION; SELECT E.emp_id, SUM(P.price * I.inv_quantity) AS TotalRevenue FROM Employee E JOIN Invoice I ON E.emp_id = I.emp_id JOIN Product P ON I.prod_id = P.prod_id GROUP BY E.emp_id, E.emp_name; COMMIT TRANSACTION;
+
+=== E22
+db: SHOP
+src: Đề giữa kỳ 2023-2024 · Câu 26.2
+pts: 1
+pat: trig
+en: Write a trigger that prints a message every time anyone tries to insert, delete or update in the Invoice table.
+vi: Viết trigger in thông báo mỗi khi có người thêm, xóa hoặc sửa dữ liệu trong bảng Invoice.
+--- sql
+CREATE TRIGGER trg_InvoiceAudit
+ON Invoice
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    IF EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted)
+        PRINT 'A row in Invoice has been UPDATED.';
+    ELSE IF EXISTS (SELECT 1 FROM inserted)
+        PRINT 'A row has been INSERTED into Invoice.';
+    ELSE
+        PRINT 'A row has been DELETED from Invoice.';
+END;
+--- why
+Một trigger bắt được cả 3 sự kiện: AFTER INSERT, UPDATE, DELETE.
+Phân biệt sự kiện: chỉ có inserted là INSERT, chỉ có deleted là DELETE, có cả hai là UPDATE.
+Chỉ cần một câu PRINT chung cũng đủ ý chính; tách 3 trường hợp sẽ được đánh giá cao hơn.
+--- rubric
+ON Invoice
+AFTER INSERT, UPDATE, DELETE
+PRINT thông báo
+(Điểm cộng) phân biệt sự kiện qua inserted/deleted
+--- test
+INSERT INTO Invoice VALUES (1, 1, 1, 1);
+UPDATE Invoice SET inv_quantity = 2 WHERE prod_id = 1 AND cus_id = 1 AND emp_id = 1 AND inv_quantity = 1;
+DELETE FROM Invoice WHERE prod_id = 1 AND cus_id = 1 AND emp_id = 1 AND inv_quantity = 2;
+
+=== E23
+db: SHOP
+src: Đề giữa kỳ 2023-2024 · Câu 26.3
+pts: 2
+pat: tran
+en: Write a stored procedure to facilitate ordering new products. If the quantity requested exceeds the available quantity of the product, print a failure message. Otherwise update the quantity and print a success message. Set the appropriate isolation level for the transaction. Input: PRODUCT ID, CUSTOMER ID, EMPLOYEE ID, PURCHASED QUANTITY.
+vi: Viết thủ tục đặt mua sản phẩm. Nếu số lượng mua vượt quá số lượng còn trong kho thì in thông báo thất bại; ngược lại cập nhật tồn kho và in thông báo thành công. Đặt mức cô lập phù hợp. Đầu vào: mã sản phẩm, mã khách, mã nhân viên, số lượng mua.
+--- sql
+CREATE PROCEDURE sp_OrderProduct
+    @ProdID INT,
+    @CusID  INT,
+    @EmpID  INT,
+    @Qty    INT
+AS
+BEGIN
+    SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        IF NOT EXISTS (SELECT 1 FROM Product
+                       WHERE prod_id = @ProdID AND quantity >= @Qty)
+        BEGIN
+            ROLLBACK TRANSACTION;
+            PRINT 'Order failed: not enough products in stock.';
+            RETURN;
+        END
+
+        UPDATE Product
+        SET quantity = quantity - @Qty
+        WHERE prod_id = @ProdID;
+
+        INSERT INTO Invoice (prod_id, cus_id, emp_id, inv_quantity)
+        VALUES (@ProdID, @CusID, @EmpID, @Qty);
+
+        COMMIT TRANSACTION;
+        PRINT 'Order completed successfully.';
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        PRINT 'Error: ' + ERROR_MESSAGE();
+    END CATCH
+END;
+--- why
+Dùng SERIALIZABLE vì hai người cùng mua món cuối cùng có thể cùng đọc "còn hàng" (lỗi lost update). Mức cao nhất ngăn được chuyện này.
+Thứ tự: kiểm tra tồn kho → trừ kho → ghi hóa đơn → COMMIT. Thiếu hàng thì ROLLBACK và in thông báo thất bại.
+Đáp án gốc của đề viết TRY/CATCH không có BEGIN ... END nên sai cú pháp. Đúng phải là BEGIN TRY ... END TRY BEGIN CATCH ... END CATCH.
+Gọi thủ tục: EXEC sp_OrderProduct 1, 1, 1, 3;
+--- rubric
+Khai báo 4 tham số đầu vào
+SET ISOLATION LEVEL + BEGIN TRAN / COMMIT / ROLLBACK
+Kiểm tra tồn kho, thiếu thì in thông báo thất bại
+UPDATE trừ kho + INSERT Invoice + in thông báo thành công
+--- test
+EXEC sp_OrderProduct 1, 1, 1, 3;
+EXEC sp_OrderProduct 2, 1, 1, 999;
+SELECT prod_id, quantity FROM Product WHERE prod_id IN (1, 2);
