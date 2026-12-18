@@ -391,7 +391,7 @@ function fillSql(it, setId, A, checked) {
     const m = part.match(/^\[(\d+)\]$/); if (!m) return hl(part);
     const n = m[1], v = A[n] || '', acc = it.blanks[n];
     const cls = checked ? (fillOk(v, acc) ? 'ok' : 'no') : '';
-    return `<span class="blank"><sup>${n}</sup><input data-b="${n}" value="${esc(v)}" class="${cls}" size="${Math.max(8, Math.min(28, (acc[0] || '').length + 2))}" autocomplete="off" spellcheck="false" aria-label="Ô ${n}"></span>`;
+    return `<span class="blank"><input data-b="${n}" value="${esc(v)}" class="${cls}" placeholder="${n}" size="${Math.max(6, Math.min(24, (acc[0] || '').length + 1))}" autocomplete="off" spellcheck="false" aria-label="Ô ${n}: ${esc(it.hints[n])}"></span>`;
   }).join('')}</code></pre>`;
 }
 function fill(tab) {
@@ -403,6 +403,22 @@ function fill(tab) {
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => location.hash = '#/dien-khuyet/' + (b.dataset.tab === 'ngan' ? 'ngan' : ''));
   tab === 'dien' ? fillSets() : shorts();
 }
+const fillShown = new Set();   // các câu đã bấm "Xem đáp án"
+function fillItem(it, k, F, A, checked) {
+  const show = checked || fillShown.has(F.id + k), T = FILL_TYPES[it.type];
+  return `
+  <div class="card ${trBox(it.sql)}" style="margin-top:14px">
+    <div class="qmeta"><span class="pill pri">Câu ${k + 1} / ${F.items.length}</span><span class="pill tone-violet">${esc(T.name)}</span></div>
+    <div class="qhead"><div class="qtext" style="font-size:16px">${esc(it.en)} Fill in the marked blanks to complete the task as requested.</div>${trBtn(it.sql)}</div>${viLine(it.vi + ' Điền vào các ô trống để hoàn thành yêu cầu.')}
+    <div class="look">${ic('target')}<span><b>Nhận dạng:</b> ${esc(it.why)}</span></div>
+    ${fillSql(it, F.id, A, checked)}
+    <div class="need">
+      ${Object.entries(it.blanks).map(([n, acc]) => { const st = checked ? (fillOk(A[n], acc) ? 'ok' : 'no') : ''; return `
+      <div class="need-row ${st}"><span class="bn">${n}</span><span class="nh">${esc(it.hints[n])}</span>${show ? `<code class="na">${esc(acc[0])}</code>` : ''}${st ? ic(st === 'ok' ? 'check' : 'x', 'st') : ''}</div>` }).join('')}
+    </div>
+    ${checked ? '' : `<button class="btn sm ghost" data-show="${k}" style="margin-top:10px">${ic('eye')}${show ? 'Ẩn đáp án câu này' : 'Xem đáp án câu này'}</button>`}
+  </div>`;
+}
 function fillSets() {
   const box = $('#fz'); const cur = LS.get('fset', 'F1'); const F = FILLS.find(f => f.id === cur) || FILLS[0];
   const ANS = LS.get('fans', {}); const A = ANS[F.id] || {}; const checked = LS.get('fchk', {})[F.id];
@@ -410,21 +426,18 @@ function fillSets() {
   const right = F.items.reduce((s, it) => s + Object.entries(it.blanks).filter(([n, acc]) => fillOk(A[n], acc)).length, 0);
   box.innerHTML = `
   <div class="chips" style="margin-bottom:14px">${FILLS.map(f => `<button class="chip${f.id === F.id ? ' on' : ''}" data-set="${f.id}">${esc(f.title)}${f.real ? ' ★' : ''}</button>`).join('')}</div>
-  <div class="why">${ic('spark')}<span><b>Mẹo:</b> 3 câu lệnh luôn theo 3 dạng: JOIN + HAVING tổng, WHERE với YEAR(GETDATE()), và đếm nhóm bằng truy vấn con. Bộ "Luyện thêm" giữ nguyên dạng đó, chỉ đổi sang CSDL khác.</span></div>
+  <div class="types">${FILL_TYPES.map((t, i) => `<div class="type"><b>${esc(t.name)}</b><p>${esc(t.look)}</p></div>`).join('')}</div>
+  <p class="small mute" style="margin-top:12px">Cách làm: đọc dòng <b>Nhận dạng</b>, xem danh sách <b>ô cần điền</b> bên dưới mỗi câu, gõ vào ô có số tương ứng trong câu lệnh, cuối trang bấm <b>Chấm bài</b>.</p>
   ${schemaHtml(F.db)}
-  ${F.items.map((it, i) => `
-  <div class="card ${trBox(it.sql)}" style="margin-top:14px">
-    <div class="qhead"><div class="qtext" style="font-size:16px">${esc(it.en)} Fill in the marked blanks to complete the task as requested.</div>${trBtn(it.sql)}</div>${viLine(it.vi + ' Điền vào các ô trống để hoàn thành yêu cầu.')}
-    ${fillSql(it, F.id, A, checked)}
-    ${checked ? `<div class="keyrow">${Object.entries(it.blanks).map(([n, acc]) => `<span class="${fillOk(A[n], acc) ? '' : 'no'}">[${n}] ${esc(acc[0])}</span>`).join('')}</div>` : ''}
-  </div>`).join('')}
+  ${F.items.map((it, k) => fillItem(it, k, F, A, checked)).join('')}
   <div class="cta">${checked ? `<div class="ring" style="--p:${right / total * 100};width:76px;height:76px;--c:var(--ok)"><div style="width:58px;height:58px"><b style="font-size:18px">${right}/${total}</b></div></div>` : ic('target')}
-    <div class="sp"><h3>${checked ? `Đúng ${right}/${total} ô · ${(right * 0.3).toFixed(1)}/3 điểm` : 'Điền xong thì bấm Chấm bài'}</h3><p class="mute small">Không phân biệt hoa thường và khoảng trắng; bí danh có hay không có AS đều được chấp nhận.</p></div>
+    <div class="sp"><h3>${checked ? `Đúng ${right}/${total} ô · ${(right * 0.3).toFixed(1).replace('.', ',')}/3 điểm` : 'Điền xong thì bấm Chấm bài'}</h3><p class="mute small">Không phân biệt hoa thường và khoảng trắng; bí danh có hay không có AS đều được chấp nhận.</p></div>
     <button class="btn" data-clear>${ic('redo')}Làm lại</button><button class="btn pri" data-check>${ic('check')}Chấm bài</button></div>`;
   box.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { LS.set('fset', b.dataset.set); rerender() });
+  box.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { const key = F.id + b.dataset.show; fillShown.has(key) ? fillShown.delete(key) : fillShown.add(key); rerender() });
   box.querySelectorAll('input[data-b]').forEach(inp => inp.oninput = () => { const all = LS.get('fans', {}); all[F.id] = {...(all[F.id] || {}), [inp.dataset.b]: inp.value}; LS.set('fans', all); inp.classList.remove('ok', 'no') });
   box.querySelector('[data-check]').onclick = () => { const c = LS.get('fchk', {}); c[F.id] = 1; LS.set('fchk', c); rerender() };
-  box.querySelector('[data-clear]').onclick = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); rerender() };
+  box.querySelector('[data-clear]').onclick = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); [0, 1, 2].forEach(k => fillShown.delete(F.id + k)); rerender() };
 }
 function shortItem(s, i) {
   return `<div class="sa ${trBox(s.en)}">
@@ -441,55 +454,89 @@ function shorts() {
 }
 
 /* ========== TỰ LUẬN ========== */
+const PAT_ICON = {never: 'search', top: 'trophy', having: 'sigma', proc: 'code', trig: 'bolt', join: 'link', tran: 'shield'};
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const markKeys = (text, keys) => esc(text).replace(new RegExp('(' + keys.map(reEsc).join('|') + ')', 'gi'), '<mark>$1</mark>');
+const flowHtml = p => `<div class="flow">${p.flow.map((s, i) => `<span class="step"><i>${i + 1}</i>${esc(s)}</span>`).join(`<span class="arr">${ic('right')}</span>`)}</div>`;
+const demoHtml = p => `<div class="demo">${p.demo.map(d => d.op ? `<div class="op"><span>${esc(d.op)}</span>${ic('right')}</div>` : `
+  <div class="mini${d.res ? ' res' : ''}"><b>${esc(d.t)}</b><table><tr>${d.h.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${d.r.map((r, i) => `<tr class="${(d.hl || []).includes(i) ? 'hl' : ''}">${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`).join('')}</div>
+  <p class="small mute" style="margin-top:8px">${ic('eye')} ${esc(p.note)}</p>`;
 function essayItem(e) {
   const st = EP[e.id] || {}, p = PAT[e.pat], score = st.s ? st.s.filter(Boolean).length / e.rub.length * e.pts : null;
-  return `<a class="eitem" href="#/tu-luan/${e.id}"><div class="tile tone-${p.tone}" style="width:40px;height:40px;border-radius:13px">${ic({never: 'search', top: 'trophy', having: 'sigma', proc: 'code', trig: 'bolt', join: 'link', tran: 'shield'}[e.pat])}</div>
-    <div class="tx"><b>${esc(e.en)}</b><span>${esc(SCHEMAS[e.db].name)} · ${esc(e.src)} · ${e.pts} điểm · Khuôn: ${esc(p.title)}</span></div>
+  return `<a class="eitem" href="#/tu-luan/${e.id}"><div class="tile tone-${p.tone}" style="width:40px;height:40px;border-radius:13px">${ic(PAT_ICON[e.pat])}</div>
+    <div class="tx"><b>${markKeys(e.en, p.keys)}</b><span>${esc(SCHEMAS[e.db].name)} · ${esc(e.src)} · ${e.pts} điểm · Dạng ${p.n}</span></div>
     <div class="st">${st.done ? `<span class="pill ok">${ic('check')}${score !== null ? score.toFixed(2).replace(/\.?0+$/, '') + 'đ' : 'Đã làm'}</span>` : `<span class="pill">Chưa làm</span>`}</div></a>`;
 }
 function essays() {
-  const tab = LS.get('etab', 'pat');
+  const tab = LS.get('etab2', 'pat');
   app.innerHTML = `
-  <div class="ph"><div class="tile tone-pink">${ic('pen')}</div><div><h1>Tự luận SQL</h1><p>Phần 3 của đề: 4 câu × 1 điểm. Học khuôn mẫu trước, rồi áp vào từng CSDL. Mọi lời giải đã được chạy thử trên SQL Server.</p></div></div>
-  <div class="seg" style="margin-bottom:18px"><button class="${tab === 'pat' ? 'on' : ''}" data-et="pat">${PATTERNS.length} khuôn mẫu</button><button class="${tab === 'db' ? 'on' : ''}" data-et="db">${ESSAYS.length} bài theo đề</button></div>
+  <div class="ph"><div class="tile tone-pink">${ic('pen')}</div><div><h1>Tự luận SQL</h1><p>Phần 3 của đề: 4 câu × 1 điểm. Đọc đề → nhận ra dạng → lấy khung mẫu → thay tên bảng, cột. Mọi lời giải đã chạy thử trên SQL Server.</p></div></div>
+  <div class="seg" style="margin-bottom:18px"><button class="${tab === 'pat' ? 'on' : ''}" data-et="pat">Học theo ${PATTERNS.length} dạng đề</button><button class="${tab === 'db' ? 'on' : ''}" data-et="db">${ESSAYS.length} bài theo CSDL</button></div>
   ${tab === 'pat' ? `
-  <div class="why">${ic('spark')}<span><b>Bí quyết:</b> đề nào cũng gồm 4 câu gần như cố định: <b>chưa từng</b> → NOT EXISTS, <b>top 3</b> → TOP + SUM, <b>trigger</b> chặn dữ liệu sai, <b>procedure</b> tính tiền. Thuộc 5 khuôn là đã nắm 4 điểm.</span></div>
-  <div class="pats" style="margin-top:16px">${PATTERNS.map(p => `
-    <div class="pat"><div class="hd"><div class="tile tone-${p.tone}">${ic({never: 'search', top: 'trophy', having: 'sigma', proc: 'code', trig: 'bolt', join: 'link', tran: 'shield'}[p.id])}</div><div><h3>${esc(p.title)}</h3><span class="small mute">Từ khóa trong đề: <i>${esc(p.hint)}</i></span></div></div>
-      <p>${esc(p.how)}</p>${codeBlock(p.code)}
-      <div class="uses">${ESSAYS.filter(e => e.pat === p.id).map(e => `<a class="chip" href="#/tu-luan/${e.id}">${esc(SCHEMAS[e.db].name)}${EP[e.id]?.done ? ' ✓' : ''}</a>`).join('')}</div></div>`).join('')}</div>` :
+  <div class="why">${ic('spark')}<span><b>Đề cuối kỳ luôn có 4 câu:</b> Dạng 1 (chưa từng), Dạng 2 (top 3), Dạng 3 (trigger), Dạng 4 (procedure). Nắm chắc 4 dạng đầu là đã có 4 điểm; dạng 5–7 gặp ở đề cũ.</span></div>
+  <div class="dangnav">${PATTERNS.map(p => `<a href="#d-${p.id}" class="chip" data-jump="${p.id}">Dạng ${p.n} · ${esc(p.name)}</a>`).join('')}</div>
+  ${PATTERNS.map(p => { const list = ESSAYS.filter(e => e.pat === p.id); return `
+  <section class="dang" id="d-${p.id}">
+    <div class="dang-h"><div class="tile tone-${p.tone}">${ic(PAT_ICON[p.id])}</div><div><div class="k">DẠNG ${p.n}</div><h2>${esc(p.name)}</h2></div><span class="sp"></span><span class="pill">${list.length} bài</span></div>
+    <div class="dang-b">
+      <div>
+        <h3 class="sm-h">Nhận ra khi đề có</h3>
+        <div class="keys">${p.keys.map(k => `<mark>${esc(k)}</mark>`).join('')}</div>
+        <p class="look-p">${esc(p.look)}</p>
+        <h3 class="sm-h">Các bước viết</h3>${flowHtml(p)}
+      </div>
+      <div><h3 class="sm-h">Hình dung bằng dữ liệu</h3>${demoHtml(p)}</div>
+    </div>
+    <details class="tpl"><summary class="btn sm soft">${ic('code')}Xem khung mẫu</summary>${codeBlock(p.code)}</details>
+    <h3 class="sm-h" style="margin-top:16px">Luyện dạng này</h3>
+    <div class="elist">${list.map(essayItem).join('')}</div>
+  </section>` }).join('')}` :
   Object.keys(SCHEMAS).map(db => `
   <div class="sec"><div class="sec-h"><h2>${esc(SCHEMAS[db].name)}</h2><p>${esc(SCHEMAS[db].from)}</p></div>
     ${schemaHtml(db)}<div class="elist" style="margin-top:12px">${ESSAYS.filter(e => e.db === db).map(essayItem).join('')}</div></div>`).join('')}`;
-  app.querySelectorAll('[data-et]').forEach(b => b.onclick = () => { LS.set('etab', b.dataset.et); rerender() });
+  app.querySelectorAll('[data-et]').forEach(b => b.onclick = () => { LS.set('etab2', b.dataset.et); rerender() });
+  app.querySelectorAll('[data-jump]').forEach(a => a.onclick = ev => { ev.preventDefault(); document.getElementById('d-' + a.dataset.jump).scrollIntoView({behavior: 'smooth', block: 'start'}) });
 }
 function essay(id) {
   const e = ES[id]; if (!e) return essays();
   const st = EP[id] || {}, p = PAT[e.pat], i = ESSAYS.indexOf(e), prev = ESSAYS[i - 1], next = ESSAYS[i + 1];
   const ticks = st.s || e.rub.map(() => false), score = ticks.filter(Boolean).length / e.rub.length * e.pts;
+  const found = p.keys.filter(k => e.en.toLowerCase().includes(k.toLowerCase()));
+  const map = ESSAY_MAP[id] || [];
   app.innerHTML = `
-  <div class="crumb"><a href="#/tu-luan">Tự luận SQL</a> › ${esc(SCHEMAS[e.db].name)} › Bài ${i + 1}/${ESSAYS.length}</div>
+  <div class="crumb"><a href="#/tu-luan">Tự luận SQL</a> › Dạng ${p.n} · ${esc(p.name)} › ${esc(SCHEMAS[e.db].name)}</div>
   <div class="qcard ${trBox(e.id)}">
-    <div class="qmeta"><span class="pill">${esc(e.src)}</span><span class="pill pri">${e.pts} điểm</span><span class="pill tone-${p.tone}">Khuôn: ${esc(p.title)}</span></div>
-    <div class="qhead"><div class="qtext">${esc(e.en)}</div>${trBtn(e.id)}</div>${viLine(e.vi)}
-    ${schemaHtml(e.db, true)}
+    <div class="qmeta"><span class="pill">${esc(e.src)}</span><span class="pill pri">${e.pts} điểm</span></div>
+    <div class="qhead"><div class="qtext">${markKeys(e.en, p.keys)}</div>${trBtn(e.id)}</div>${viLine(e.vi)}
+    ${schemaHtml(e.db)}
   </div>
   <div class="card" style="margin-top:16px">
-    <div class="row"><h3>Bước 1 · Tự viết thử</h3><span class="sp"></span><button class="btn sm soft" data-hint>${ic('spark')}Gợi ý khuôn</button></div>
-    <div class="hide" data-hintbox><div class="note" style="background:var(--pri-soft)"><b style="color:var(--pri-ink)">${esc(p.title)}:</b> ${esc(p.how)}</div>${codeBlock(p.code)}</div>
+    <div class="stepno"><i>1</i><h3>Nhận dạng đề</h3></div>
+    <div class="recog"><span>Thấy ${found.length ? found.map(k => `<mark>${esc(k)}</mark>`).join(' ') : 'yêu cầu này'}</span>${ic('right')}<span class="pill tone-${p.tone}" style="font-size:14px;padding:6px 14px">${ic(PAT_ICON[p.id])}Dạng ${p.n} · ${esc(p.name)}</span></div>
+    <p class="look-p">${esc(p.look)}</p>
+    <div class="dang-b" style="margin-top:6px"><div><h3 class="sm-h">Các bước viết</h3>${flowHtml(p)}</div><div><h3 class="sm-h">Hình dung bằng dữ liệu</h3>${demoHtml(p)}</div></div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <div class="stepno"><i>2</i><h3>Lấy khung mẫu, thay vào cho bài này</h3></div>
+    <div class="fitmap">
+      <div><h3 class="sm-h">Khung mẫu Dạng ${p.n}</h3>${codeBlock(p.code)}</div>
+      <div><h3 class="sm-h">Bài này điền gì vào khung</h3>
+        <div class="slots">${map.map(([a, b]) => `<div class="slot"><span>${esc(a)}</span><code>${esc(b)}</code></div>`).join('')}</div>
+      </div>
+    </div>
+    <h3 class="sm-h" style="margin-top:18px">Tự viết thử</h3>
     <textarea class="ans" data-draft spellcheck="false" placeholder="Viết câu SQL của bạn ở đây... (tự động lưu)">${esc(st.d || '')}</textarea>
   </div>
   <div class="card" style="margin-top:16px">
-    <div class="row"><h3>Bước 2 · So với lời giải</h3><span class="sp"></span>${st.open ? '' : `<button class="btn pri" data-open>${ic('eye')}Xem lời giải</button>`}</div>
+    <div class="row"><div class="stepno" style="margin:0"><i>3</i><h3>So với lời giải và tự chấm</h3></div><span class="sp"></span>${st.open ? '' : `<button class="btn pri" data-open>${ic('eye')}Xem lời giải</button>`}</div>
     ${st.open ? `${codeBlock(e.sql)}
-      <h3 style="margin-top:20px">Vì sao viết như vậy</h3><ul class="why-list">${e.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
-      <h3 style="margin-top:20px">Bước 3 · Tự chấm theo barem</h3><p class="small mute">Mỗi ý ${(e.pts / e.rub.length).toFixed(3).replace(/\.?0+$/, '')} điểm. Tích vào những ý bài của bạn đã làm đúng.</p>
+      <h3 class="sm-h" style="margin-top:18px">Vì sao viết như vậy</h3><ul class="why-list">${e.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+      <h3 class="sm-h" style="margin-top:18px">Tự chấm theo barem</h3><p class="small mute">Mỗi ý ${(e.pts / e.rub.length).toFixed(3).replace(/\.?0+$/, '')} điểm. Tích vào những ý bài của bạn đã làm đúng.</p>
       <div class="rub">${e.rub.map((r, k) => `<label class="${ticks[k] ? 'on' : ''}"><input type="checkbox" data-tick="${k}" ${ticks[k] ? 'checked' : ''}><span>${esc(r)}</span><em>+${(e.pts / e.rub.length).toFixed(3).replace(/\.?0+$/, '')}</em></label>`).join('')}</div>
       <div class="row" style="margin-top:14px"><span class="pill ${score === e.pts ? 'ok' : 'pri'}" style="font-size:14px;padding:6px 14px">Điểm tự chấm: ${score.toFixed(2).replace(/\.?0+$/, '') || 0} / ${e.pts}</span></div>` : `<p class="mute small" style="margin-top:6px">Tự viết trước rồi hãy mở lời giải: nhớ lâu hơn nhiều so với chỉ đọc.</p>`}
   </div>
   <div class="row" style="margin-top:22px">${prev ? `<a class="btn" href="#/tu-luan/${prev.id}">${ic('left')}Bài trước</a>` : ''}<span class="sp"></span>${next ? `<a class="btn soft" href="#/tu-luan/${next.id}">Bài tiếp${ic('right')}</a>` : ''}</div>`;
   const upd = o => { EP[id] = {...(EP[id] || {}), ...o}; saveE() };
-  app.querySelector('[data-hint]').onclick = () => app.querySelector('[data-hintbox]').classList.toggle('hide');
   app.querySelector('[data-draft]').oninput = ev => upd({d: ev.target.value});
   const op = app.querySelector('[data-open]'); if (op) op.onclick = () => { upd({open: 1, done: 1}); rerender() };
   app.querySelectorAll('[data-tick]').forEach(c => c.onchange = () => { const t = (EP[id]?.s || e.rub.map(() => false)).slice(); t[+c.dataset.tick] = c.checked; upd({s: t}); rerender() });

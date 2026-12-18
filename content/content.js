@@ -230,3 +230,134 @@ window.SHORTS = [
  {lesson: 5, src: 'Đề giữa kỳ 2023-2024', en: 'Define a table constraint on Product that ensures every product has a price of at least 500 VND.', vi: 'Định nghĩa ràng buộc trên bảng Product để mọi sản phẩm có giá ít nhất 500 VND.',
   sql: 'ALTER TABLE Product\nADD CONSTRAINT CHK_Product_Price CHECK (price >= 500);'}
 ];
+
+/* ===== Bổ sung cho Phần 2: dạng câu, lý do và gợi ý từng ô ===== */
+window.FILL_TYPES = [
+ {name: 'Dạng A · Nối bảng rồi lọc nhóm', look: 'Đề nói "tổng / số lượng ... lớn hơn N" → nối 2 bảng, GROUP BY, điều kiện trên tổng đặt ở HAVING.'},
+ {name: 'Dạng B · So với ngày/năm hiện tại', look: 'Đề nói "hơn N năm / N ngày trước" → so cột ngày/năm với GETDATE() trừ N.'},
+ {name: 'Dạng C · Đếm nhóm bằng truy vấn con', look: 'Đề nói "đếm số khách có hơn N ..." → bảng con gom nhóm + HAVING, bên ngoài COUNT(*) số dòng.'}
+];
+(function () {
+  const X = {
+    F1: [
+      {why: '"sales quantity greater than 100" là điều kiện trên TỔNG của từng sản phẩm → HAVING SUM(...) > 100, không dùng WHERE.',
+       hints: {16: 'Bảng có ProductName, kèm bí danh P', 17: 'Điều kiện nối: cột mã chung của P và OI', 18: 'Điều kiện trên nhóm: tổng số lượng > 100'}},
+      {why: '"manufactured more than 5 years ago" → năm sản xuất nhỏ hơn (năm nay − 5).',
+       hints: {19: 'Bảng có cột ModelYear', 20: 'Cột năm sản xuất', 21: 'Số năm đề cho'}},
+      {why: 'Bảng con T: mỗi khách có hơn 5 đơn là 1 dòng. Câu ngoài chỉ việc đếm số dòng của T.',
+       hints: {22: 'Hàm đếm số dòng của T', 23: 'Bảng chứa các đơn hàng', 24: 'Từ khóa lọc nhóm (đi sau GROUP BY)', 25: 'Điều kiện: số đơn của mỗi khách > 5'}}],
+    F2: [
+      {why: '"borrowed more than 10 times" là điều kiện trên SỐ LẦN của từng sách → HAVING COUNT(*) > 10.',
+       hints: {1: 'Bảng có Title, kèm bí danh B', 2: 'Điều kiện nối: cột mã chung của B và LD', 3: 'Điều kiện trên nhóm: số lần mượn > 10'}},
+      {why: '"published more than 10 years ago" → năm xuất bản nhỏ hơn (năm nay − 10).',
+       hints: {4: 'Bảng có cột PublishYear', 5: 'Cột năm xuất bản', 6: 'Số năm đề cho'}},
+      {why: 'Bảng con T: mỗi độc giả có hơn 3 lượt mượn là 1 dòng. Câu ngoài đếm số dòng của T.',
+       hints: {7: 'Hàm đếm số dòng của T', 8: 'Bảng chứa các lượt mượn', 9: 'Từ khóa lọc nhóm (đi sau GROUP BY)', 10: 'Điều kiện: số lượt mượn > 3'}}],
+    F3: [
+      {why: '"total quantity sold greater than 50" là điều kiện trên TỔNG của từng đồ uống → HAVING SUM(...) > 50.',
+       hints: {1: 'Bảng có DrinkName, kèm bí danh D', 2: 'Điều kiện nối: cột mã chung của D và OD', 3: 'Điều kiện trên nhóm: tổng số lượng > 50'}},
+      {why: '"placed more than 30 days ago" → ngày đặt nhỏ hơn (hôm nay − 30 ngày), tính bằng DATEADD.',
+       hints: {4: 'Bảng có cột OrderDate', 5: 'Cột ngày đặt', 6: 'Số ngày đề cho'}},
+      {why: 'Bảng con T: mỗi khách có hơn 10 đơn là 1 dòng. Câu ngoài đếm số dòng của T.',
+       hints: {7: 'Hàm đếm số dòng của T', 8: 'Bảng chứa các đơn hàng', 9: 'Từ khóa lọc nhóm (đi sau GROUP BY)', 10: 'Điều kiện: số đơn > 10'}}]
+  };
+  FILLS.forEach(f => f.items.forEach((it, i) => Object.assign(it, X[f.id][i], {type: i})));
+})();
+
+/* ===== Bổ sung cho Phần 3: nhận dạng đề, hình minh họa, cách điền khung ===== */
+(function () {
+  const X = {
+    never: {n: 1, name: 'Tìm cái CHƯA TỪNG xảy ra', keys: ['never', 'no member has', 'not been', 'have not'],
+      look: 'Đề hỏi những thứ ở bảng A mà KHÔNG có dòng nào ở bảng B (khách chưa đặt đơn, sách chưa ai mượn…).',
+      flow: ['Duyệt từng dòng bảng chính', 'Tìm dòng khớp ở bảng giao dịch', 'Không tìm thấy → giữ lại'],
+      demo: [{t: 'Khách hàng', h: ['Mã', 'Tên'], r: [['1', 'An'], ['2', 'Bình'], ['3', 'Chi']], hl: [1]},
+             {op: 'NOT EXISTS'},
+             {t: 'Đơn hàng', h: ['Đơn', 'Mã KH'], r: [['10', '1'], ['11', '3'], ['12', '1']]},
+             {op: 'không có đơn → giữ'},
+             {t: 'Kết quả', h: ['Tên'], r: [['Bình']], res: 1}],
+      note: 'Bình (mã 2) không có đơn nào trong bảng Đơn hàng nên được giữ lại.'},
+    top: {n: 2, name: 'Top N … nhiều nhất', keys: ['top 3', 'highest', 'most'],
+      look: 'Đề hỏi N thứ có tổng (số lượng, số buổi…) lớn nhất → gộp nhóm, cộng tổng, xếp giảm dần, lấy N dòng đầu.',
+      flow: ['JOIN để có tên', 'GROUP BY + SUM', 'ORDER BY tổng DESC', 'TOP 3'],
+      demo: [{t: 'Chi tiết bán', h: ['SP', 'SL'], r: [['A', '5'], ['B', '10'], ['A', '3'], ['C', '2'], ['D', '6']]},
+             {op: 'SUM theo SP'},
+             {t: 'Tổng', h: ['SP', 'Tổng'], r: [['B', '10'], ['A', '8'], ['D', '6'], ['C', '2']], hl: [0, 1, 2]},
+             {op: 'TOP 3'},
+             {t: 'Kết quả', h: ['SP', 'Tổng'], r: [['B', '10'], ['A', '8'], ['D', '6']], res: 1}],
+      note: 'Cộng theo từng sản phẩm, xếp giảm dần rồi cắt lấy 3 dòng đầu.'},
+    trig: {n: 3, name: 'Trigger chặn dữ liệu sai', keys: ['trigger', 'ensure', 'constraint', 'maximum', 'every time'],
+      look: 'Đề nói "Create a trigger to ensure …" → khi thêm/sửa mà có dòng vi phạm thì báo lỗi và hủy.',
+      flow: ['INSERT / UPDATE vào bảng', 'Dòng mới nằm trong bảng inserted', 'IF EXISTS dòng SAI', 'RAISERROR + ROLLBACK'],
+      demo: [{t: 'Lệnh INSERT', h: ['Đơn', 'Ngày đặt'], r: [['20', '2099-01-01']]},
+             {op: 'inserted'},
+             {t: 'Kiểm tra', h: ['Điều kiện SAI'], r: [['Ngày đặt > hôm nay ✔']], hl: [0]},
+             {op: 'ROLLBACK'},
+             {t: 'Kết quả', h: ['Bảng Đơn hàng'], r: [['Không thêm được']], res: 1}],
+      note: 'Viết điều kiện cho dòng SAI. Có dòng sai thì báo lỗi và hủy cả lệnh; dòng đúng đi qua bình thường.'},
+    proc: {n: 4, name: 'Thủ tục tính tiền / đếm', keys: ['stored procedure', 'receives', 'returns', 'calculate', 'input'],
+      look: 'Đề nói "Create a stored procedure that receives X and returns …" → tham số @X, JOIN tới bảng có giá, SUM rồi lọc theo @X.',
+      flow: ['Nhận tham số @Mã', 'JOIN tới bảng có giá', 'SUM(SL × Giá × (1 − Giảm))', 'WHERE … = @Mã'],
+      demo: [{t: 'Gọi', h: ['EXEC sp_…'], r: [['@CustomerID = 1']]},
+             {op: 'lọc + nhân'},
+             {t: 'Dòng của KH 1', h: ['SL', 'Giá', 'Giảm', 'Thành tiền'], r: [['2', '50k', '0,1', '90k'], ['1', '30k', '0', '30k']]},
+             {op: 'SUM'},
+             {t: 'Kết quả', h: ['Tổng tiền'], r: [['120k']], res: 1}],
+      note: 'Mỗi dòng tính SL × Giá × (1 − Giảm), rồi cộng lại cho đúng khách được truyền vào.'},
+    having: {n: 5, name: 'Từ N trở lên / cả hai', keys: ['at least', 'more than', 'both', 'only for'],
+      look: 'Đề có "at least / only for … who have" → điều kiện trên NHÓM nên đặt ở HAVING; "both A and B" → IN (A,B) và COUNT(DISTINCT) = 2.',
+      flow: ['WHERE lọc từng dòng', 'GROUP BY theo người', 'COUNT / SUM', 'HAVING lọc nhóm'],
+      demo: [{t: 'Lượt mượn chưa trả', h: ['Độc giả'], r: [['An'], ['An'], ['Bình'], ['Chi'], ['Chi'], ['Chi']]},
+             {op: 'COUNT theo người'},
+             {t: 'Đếm', h: ['Độc giả', 'Số'], r: [['An', '2'], ['Bình', '1'], ['Chi', '3']], hl: [0, 2]},
+             {op: 'HAVING ≥ 2'},
+             {t: 'Kết quả', h: ['Độc giả', 'Số'], r: [['An', '2'], ['Chi', '3']], res: 1}],
+      note: 'WHERE lọc trước khi gộp, HAVING lọc sau khi gộp. Bình chỉ có 1 lượt nên bị loại.'},
+    join: {n: 6, name: 'Nối nhiều bảng lấy cột', keys: ['list', 'where departure'],
+      look: 'Đề liệt kê cột nằm ở nhiều bảng → lần theo khóa ngoại nối từng bảng, rồi WHERE.',
+      flow: ['Xem mỗi cột thuộc bảng nào', 'Nối bảng theo khóa ngoại', 'WHERE điều kiện'],
+      demo: [{t: 'CUSTOMER', h: ['CUSTOMER_ID', 'Tên'], r: [['C1', 'Thùy']]},
+             {op: 'CUSTOMER_ID'},
+             {t: 'BOOKING', h: ['CUSTOMER_ID', 'FLIGHT_ID'], r: [['C1', 'VN745']]},
+             {op: 'FLIGHT_ID'},
+             {t: 'FLIGHT', h: ['FLIGHT_ID', 'DEPARTURE'], r: [['VN745', 'Da Nang']], res: 1}],
+      note: 'BOOKING là bảng ở giữa, giữ cả hai khóa nên nối được CUSTOMER với FLIGHT.'},
+    tran: {n: 7, name: 'Giao dịch có mức cô lập', keys: ['transaction', 'isolation level'],
+      look: 'Đề có "transaction … isolation level" → SET mức cô lập, BEGIN TRAN, làm việc, COMMIT; lỗi thì ROLLBACK.',
+      flow: ['SET TRANSACTION ISOLATION LEVEL', 'BEGIN TRANSACTION', 'Các lệnh', 'COMMIT (lỗi → ROLLBACK)'],
+      demo: [{t: 'Đặt hàng 3 cái', h: ['Tồn kho'], r: [['10']]},
+             {op: 'đủ hàng?'},
+             {t: 'Trong giao dịch', h: ['Việc'], r: [['UPDATE tồn kho − 3'], ['INSERT hóa đơn']]},
+             {op: 'COMMIT'},
+             {t: 'Kết quả', h: ['Tồn kho'], r: [['7']], res: 1}],
+      note: 'Hoặc làm trọn cả hai việc, hoặc không làm gì (ROLLBACK). Chỉ đọc dữ liệu → READ COMMITTED; đọc rồi sửa → SERIALIZABLE.'}
+  };
+  PATTERNS.forEach(p => Object.assign(p, X[p.id]));
+  PATTERNS.sort((a, b) => a.n - b.n);
+})();
+
+/* Cách điền khung mẫu cho từng bài: [chỗ trống trong khung, giá trị của bài này] */
+window.ESSAY_MAP = {
+  E01: [['Bảng chính', 'Customers C'], ['Bảng giao dịch', 'Orders O'], ['Khóa nối', 'CustomerID']],
+  E02: [['Bảng có tên', 'Products P'], ['Bảng chi tiết', 'OrderItems OI'], ['Cột cộng tổng', 'OI.Quantity'], ['Nhóm theo', 'ProductID, ProductName']],
+  E03: [['Bảng', 'Orders'], ['Sự kiện', 'AFTER INSERT ("when inserting")'], ['Điều kiện SAI', 'OrderDate > CAST(GETDATE() AS DATE)']],
+  E04: [['Tham số', 'không có (tính cho mọi dòng)'], ['Bảng chi tiết', 'OrderItems OI'], ['Bảng có giá', 'Products P'], ['Công thức', 'Quantity * ListPrice * (1 - Discount)']],
+  E05: [['WHERE (từng dòng)', 'L.ReturnDate IS NULL — chưa trả'], ['Nhóm theo', 'ReaderID, FullName'], ['Hàm gộp', 'COUNT(*)'], ['HAVING (nhóm)', 'COUNT(*) >= 2 — "at least 2"']],
+  E06: [['Bảng chính', 'Readers R'], ['Bảng giao dịch', 'Loans L'], ['Khóa nối', 'ReaderID']],
+  E07: [['Tham số', '@LoanID INT'], ['Bảng chi tiết', 'LoanDetails LD'], ['Bảng có giá', 'Books B (FinePerDay)'], ['Công thức', 'SUM(LateDays * FinePerDay)']],
+  E08: [['Bảng', 'LoanDetails'], ['Sự kiện', 'AFTER INSERT, UPDATE ("inserting or updating")'], ['Điều kiện SAI', 'LateDays < 0']],
+  E09: [['Bảng chính', 'Classes C'], ['Bảng giao dịch', 'SubscriptionDetails SD'], ['Khóa nối', 'ClassID']],
+  E10: [['Bảng có tên', 'Classes C'], ['Bảng chi tiết', 'SubscriptionDetails SD'], ['Cột cộng tổng', 'SD.Sessions'], ['Nhóm theo', 'ClassID, ClassName']],
+  E11: [['Tham số', '@MemberID INT'], ['Đường nối', 'Subscriptions → SubscriptionDetails → Classes'], ['Công thức', 'Sessions * PricePerSession * (1 - Discount)'], ['Lọc', 'S.MemberID = @MemberID']],
+  E12: [['Bảng', 'SubscriptionDetails'], ['Sự kiện', 'AFTER INSERT'], ['Điều kiện SAI', 'Sessions <= 0 (đề muốn > 0)']],
+  E13: [['Đường nối', 'Customers → Orders → OrderDetails'], ['Nhóm theo', 'CustomerID, FullName'], ['Hàm gộp', 'SUM(OD.Quantity)'], ['HAVING (nhóm)', 'SUM(OD.Quantity) >= 20']],
+  E14: [['Bảng chính', 'Drinks D'], ['Bảng giao dịch', 'OrderDetails OD'], ['Khóa nối', 'DrinkID']],
+  E15: [['Tham số', '@CustomerID INT'], ['Đường nối', 'Orders → OrderDetails → Drinks'], ['Công thức', 'Quantity * Price * (1 - Discount)'], ['Lọc', 'O.CustomerID = @CustomerID']],
+  E16: [['Bảng', 'OrderDetails'], ['Sự kiện', 'AFTER INSERT'], ['Điều kiện SAI', 'Discount NOT BETWEEN 0 AND 0.5']],
+  E17: [['Cột của CUSTOMER', 'CUSTOMER_ID, FIRSTNAME, LASTNAME'], ['Cột của BOOKING', 'FLIGHT_ID, CLASS'], ['Cột của FLIGHT', 'AIRLINE, NUM_OF_SEATS, DEPARTURE'], ['WHERE', "F.DEPARTURE = 'Da Nang(DAD)'"]],
+  E18: [['WHERE (từng dòng)', "FLIGHT_ID IN ('PA551', 'VN745')"], ['Nhóm theo', 'CUSTOMER_ID, FIRSTNAME, LASTNAME'], ['HAVING (nhóm)', 'COUNT(DISTINCT FLIGHT_ID) = 2 — "both"']],
+  E19: [['Tham số', '@CustomerID VARCHAR(10)'], ['Biến', '@Name, @Total (DECLARE)'], ['Gán giá trị', 'SELECT @Name = …, SELECT @Total = COUNT(*)'], ['In ra', "PRINT '…' + @Name + … + CAST(@Total AS VARCHAR)"]],
+  E20: [['Bảng', 'BOOKING'], ['Sự kiện', 'AFTER INSERT, UPDATE'], ['Điều kiện SAI', "chuyến có > 2 vé CLASS = 'first' (GROUP BY + HAVING)"]],
+  E21: [['Mức cô lập', 'READ COMMITTED (chỉ đọc)'], ['Trong giao dịch', 'SUM(price * inv_quantity) theo nhân viên'], ['Kết thúc', 'COMMIT TRANSACTION']],
+  E22: [['Bảng', 'Invoice'], ['Sự kiện', 'AFTER INSERT, UPDATE, DELETE'], ['Phân biệt', 'có inserted + deleted = UPDATE; chỉ inserted = INSERT; còn lại = DELETE']],
+  E23: [['Tham số', '@ProdID, @CusID, @EmpID, @Qty'], ['Mức cô lập', 'SERIALIZABLE (đọc rồi sửa tồn kho)'], ['Thiếu hàng', 'ROLLBACK + PRINT thất bại + RETURN'], ['Đủ hàng', 'UPDATE tồn kho, INSERT hóa đơn, COMMIT, PRINT thành công']]
+};
