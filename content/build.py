@@ -25,6 +25,7 @@ for block in re.split(r'\n\s*\n', (here / 'mcq.txt').read_text(encoding='utf-8')
     assert len(q['o']) == 4 and 'a' in q and 'q' in q and 'v' in q and 'e' in q, q['id']
     if not any(q['ov']): del q['ov']
     mcq.append(q)
+mcq = [q for q in mcq if q['s'] == 'TB']  # chỉ giữ ngân hàng đề, bỏ câu của đề 25-26, 22-23 và giữa kỳ
 ids = [q['id'] for q in mcq]
 assert len(ids) == len(set(ids)), 'trùng id'
 

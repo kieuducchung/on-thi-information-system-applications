@@ -214,7 +214,7 @@ function practice() {
     ${S.lesson ? `<details class="memo"><summary>${ic('warn')}Ghi nhớ nhanh: bẫy hay gặp ở chủ đề ${TOPIC[S.lesson]}</summary><ul>${LESSONS[S.lesson - 1].traps.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
   </div>
   <div class="row" style="margin:18px 0 12px">
-    <div class="seg">${[['pick', 'Chọn đáp án'], ['flash', 'Lật thẻ ghi nhớ']].map(([v, t]) => `<button class="${S.mode === v ? 'on' : ''}" data-mode="${v}">${t}</button>`).join('')}</div>
+    <div class="seg">${[['pick', 'Chọn rồi mới hiện'], ['show', 'Hiện sẵn đáp án'], ['flash', 'Lật thẻ ghi nhớ']].map(([v, t]) => `<button class="${S.mode === v ? 'on' : ''}" data-mode="${v}">${t}</button>`).join('')}</div>
     <span class="sp"></span>
     <label class="small mute" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" data-vi ${viAlways() ? 'checked' : ''}> Luôn hiện tiếng Việt</label>
   </div>
@@ -226,7 +226,7 @@ function practice() {
           <button class="btn sm ghost" data-mark title="Đánh dấu để xem lại">${ic('flag')}${st.m ? 'Bỏ đánh dấu' : 'Đánh dấu'}</button></div>
         <div class="qhead"><div class="qtext">${esc(q.q)}</div>${trBtn(q.id)}</div>
         ${viLine(q.v)}
-        ${S.mode === 'pick' ? pickOpts(q, st.p) : flashBody(q, st)}
+        ${S.mode === 'pick' ? pickOpts(q, st.p) : S.mode === 'show' ? showOpts(q) : flashBody(q, st)}
       </div>
       <div class="qnav"><button class="btn" data-nav="-1" ${S.pos ? '' : 'disabled'}>${ic('left')}Câu trước</button><span class="sp"></span><span class="small mute hide-m"><span class="kbd">1</span>–<span class="kbd">4</span> chọn · <span class="kbd">←</span><span class="kbd">→</span> chuyển · <span class="kbd">T</span> dịch</span><span class="sp"></span><button class="btn pri" data-nav="1" ${S.pos < list.length - 1 ? '' : 'disabled'}>Câu sau${ic('right')}</button></div>
     </div>
@@ -261,6 +261,10 @@ function practice() {
 }
 const optText = (q, k, vi = true) => `<span class="t">${esc(q.o[k])}${vi && q.ov && q.ov[k] ? `<small class="vi-x">${esc(q.ov[k])}</small>` : ''}</span>`;
 const monoQ = q => q.o.filter(isCode).length >= 3 ? ' mono-opt' : '';
+function showOpts(q) {
+  return `<div class="opts${monoQ(q)}">${q.o.map((_, k) => `<div class="opt${k === q.a ? ' ok' : ' dim'}"><span class="L">${L[k]}</span>${optText(q, k)}${k === q.a ? ic('check', 'ic') : ''}</div>`).join('')}</div>
+  <div class="ex"><b class="h">${ic('check')}Đáp án ${L[q.a]}</b>${esc(q.e)}</div>`;
+}
 function pickOpts(q, p) {
   const shown = p !== undefined;
   return `<div class="opts${monoQ(q)}">${q.o.map((_, k) => {
@@ -369,7 +373,7 @@ function mxResult(X) {
   box.querySelector('[data-new]').onclick = () => { LS.set('mx', null); rerender() };
 }
 
-/* ========== ĐIỀN KHUYẾT & TRẢ LỜI NGẮN ========== */
+/* ========== ĐIỀN KHUYẾT ========== */
 const norm = s => String(s || '').toUpperCase().replace(/\bAS\s+/g, '').replace(/\s+/g, '').replace(/;$/, '');
 const fillOk = (v, acc) => acc.some(a => norm(a) === norm(v));
 function schemaHtml(db, open = false) {
@@ -381,13 +385,15 @@ function fillSql(it, setId, A, checked) {
   return `<pre class="code fill"><code>${it.sql.split(/(\[\d+\])/).map(part => {
     const m = part.match(/^\[(\d+)\]$/); if (!m) return hl(part);
     const n = m[1], v = A[n] || '', acc = it.blanks[n];
-    const cls = checked ? (fillOk(v, acc) ? 'ok' : 'no') : '';
-    return `<span class="blank"><input data-b="${n}" value="${esc(v)}" class="${cls}" placeholder="${n}" size="${Math.max(6, Math.min(24, (acc[0] || '').length + 1))}" autocomplete="off" spellcheck="false" aria-label="Ô ${n}: ${esc(it.hints[n])}"></span>`;
+    const cls = checked ? (fillOk(v, acc) ? ' ok' : ' no') : v ? ' has' : '';
+    return `<label class="bk${cls}" data-bk="${n}"><b>${n}</b><input data-b="${n}" value="${esc(v)}" size="${Math.max(8, Math.min(checked ? 34 : 16, v.length + 1))}" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''} aria-label="Ô ${n}: ${esc(it.hints[n])}"></label>`;
   }).join('')}</code></pre>`;
 }
+const fillSet = id => id === 'G' ? genFill(LS.get('gseed', 1)) : FILLS.find(f => f.id === id) || FILLS[0];
+const fillStat = F => { const A = LS.get('fans', {})[F.id] || {}; let n = 0, f = 0, r = 0; F.items.forEach(it => Object.entries(it.blanks).forEach(([k, acc]) => { n++; if (A[k]) f++; if (fillOk(A[k], acc)) r++ })); return {n, f, r, chk: !!LS.get('fchk', {})[F.id]} };
 function fill() {
   app.innerHTML = `
-  <div class="ph"><div class="tile tone-violet">${ic('blank')}</div><div><h1>Điền khuyết</h1><p>Phần 2 của đề: 3 câu lệnh, 10 ô × 0,3 điểm. Có bộ đề thật và 3 bộ luyện thêm cùng dạng.</p></div></div>
+  <div class="ph"><div class="tile tone-violet">${ic('blank')}</div><div><h1>Điền khuyết</h1><p>Phần 2 của đề: 3 câu lệnh, 10 ô, mỗi ô 0,3 điểm. Chọn một bộ, gõ vào các ô có số, rồi bấm Chấm bài.</p></div></div>
   <div id="fz"></div>`;
   fillSets();
 }
@@ -395,37 +401,48 @@ const fillShown = new Set();   // các câu đã bấm "Xem đáp án"
 function fillItem(it, k, F, A, checked) {
   const show = checked || fillShown.has(F.id + k), T = FILL_TYPES[it.type];
   return `
-  <div class="card ${trBox(it.sql)}" style="margin-top:14px">
-    <div class="qmeta"><span class="pill pri">Câu ${k + 1} / ${F.items.length}</span><span class="pill tone-violet">${esc(T.name)}</span></div>
-    <div class="qhead"><div class="qtext" style="font-size:16px">${esc(it.en)} Fill in the marked blanks to complete the task as requested.</div>${trBtn(it.sql)}</div>${viLine(it.vi + ' Điền vào các ô trống để hoàn thành yêu cầu.')}
-    <div class="look">${ic('target')}<span><b>Nhận dạng:</b> ${esc(it.why)}</span></div>
+  <article class="fq ${trBox(it.sql)}">
+    <header class="fq-h"><span class="fq-n">${k + 1}</span><span class="fq-t">${esc(T.name.replace(/^Dạng \w · /, ''))}</span><span class="sp"></span>${trBtn(it.sql)}</header>
+    <p class="fq-q">${esc(it.en)}</p>${viLine(it.vi)}
+    <p class="fq-why">${ic('target')}${esc(it.why)}</p>
     ${fillSql(it, F.id, A, checked)}
-    <div class="need">
-      ${Object.entries(it.blanks).map(([n, acc]) => { const st = checked ? (fillOk(A[n], acc) ? 'ok' : 'no') : ''; return `
-      <div class="need-row ${st}"><span class="bn">${n}</span><span class="nh">${esc(it.hints[n])}</span>${show ? `<code class="na">${esc(acc[0])}</code>` : ''}${st ? ic(st === 'ok' ? 'check' : 'x', 'st') : ''}</div>` }).join('')}
-    </div>
-    ${checked ? '' : `<button class="btn sm ghost" data-show="${k}" style="margin-top:10px">${ic('eye')}${show ? 'Ẩn đáp án câu này' : 'Xem đáp án câu này'}</button>`}
-  </div>`;
+    <ul class="fneed">${Object.entries(it.blanks).map(([n, acc]) => { const st = checked ? (fillOk(A[n], acc) ? 'ok' : 'no') : ''; return `
+      <li class="${st}" data-row="${n}"><b>${n}</b><span>${esc(it.hints[n])}</span>${show ? `<code>${esc(acc[0])}</code>` : ''}${st ? ic(st === 'ok' ? 'check' : 'x', 'st') : ''}</li>` }).join('')}</ul>
+    ${checked ? '' : `<button class="btn sm ghost" data-show="${k}">${ic('eye')}${show ? 'Ẩn đáp án câu này' : 'Xem đáp án câu này'}</button>`}
+  </article>`;
 }
 function fillSets() {
-  const box = $('#fz'); const cur = LS.get('fset', 'F1'); const F = FILLS.find(f => f.id === cur) || FILLS[0];
-  const ANS = LS.get('fans', {}); const A = ANS[F.id] || {}; const checked = LS.get('fchk', {})[F.id];
-  const total = F.items.reduce((s, it) => s + Object.keys(it.blanks).length, 0);
-  const right = F.items.reduce((s, it) => s + Object.entries(it.blanks).filter(([n, acc]) => fillOk(A[n], acc)).length, 0);
+  const box = $('#fz'), F = fillSet(LS.get('fset', 'F1'));
+  const A = (LS.get('fans', {})[F.id]) || {}, st = fillStat(F), checked = st.chk;
+  const sets = FILLS.concat([{id: 'G', title: 'Đề tự sinh', gen: true}]);
   box.innerHTML = `
-  <div class="chips" style="margin-bottom:14px">${FILLS.map(f => `<button class="chip${f.id === F.id ? ' on' : ''}" data-set="${f.id}">${esc(f.title)}${f.real ? ' ★' : ''}</button>`).join('')}</div>
-  <div class="types">${FILL_TYPES.map((t, i) => `<div class="type"><b>${esc(t.name)}</b><p>${esc(t.look)}</p></div>`).join('')}</div>
-  <p class="small mute" style="margin-top:12px">Cách làm: đọc dòng <b>Nhận dạng</b>, xem danh sách <b>ô cần điền</b> bên dưới mỗi câu, gõ vào ô có số tương ứng trong câu lệnh, cuối trang bấm <b>Chấm bài</b>.</p>
+  <div class="fsets hscroll">${sets.map(f => { const s = f.gen ? fillStat(fillSet('G')) : fillStat(f); return `
+    <button class="fset${f.id === F.id ? ' on' : ''}${f.gen ? ' gen' : ''}" data-set="${f.id}">
+      <span class="fs-k">${f.real ? 'Đề thi thật' : f.gen ? 'Mỗi lần một đề mới' : 'Luyện thêm'}</span>
+      <b>${f.gen ? ic('spark') + 'Đề tự sinh' : esc(f.title.replace(/^Luyện thêm: |^Đề thật /, ''))}</b>
+      <span class="fs-s">${s.chk ? `Đúng ${s.r}/${s.n} ô` : s.f ? `Đã điền ${s.f}/${s.n}` : 'Chưa làm'}</span></button>` }).join('')}</div>
+  ${F.gen ? `<div class="gen-note">${ic('spark')}<div><b>Đề tự sinh trên CSDL ${esc(SCHEMAS[F.db].name)}</b><p>Đúng khung đề thật: câu 1 nối bảng + HAVING, câu 2 so ngày/năm, câu 3 đếm bằng truy vấn con. Các câu lệnh mẫu đã chạy thử trên SQL Server.</p></div><button class="btn sm pri" data-new>${ic('redo')}Tạo đề khác</button></div>` : ''}
   ${schemaHtml(F.db)}
-  ${F.items.map((it, k) => fillItem(it, k, F, A, checked)).join('')}
-  <div class="cta">${checked ? `<div class="ring" style="--p:${right / total * 100};width:76px;height:76px;--c:var(--ok)"><div style="width:58px;height:58px"><b style="font-size:18px">${right}/${total}</b></div></div>` : ic('target')}
-    <div class="sp"><h3>${checked ? `Đúng ${right}/${total} ô · ${(right * 0.3).toFixed(1).replace('.', ',')}/3 điểm` : 'Điền xong thì bấm Chấm bài'}</h3><p class="mute small">Không phân biệt hoa thường và khoảng trắng; bí danh có hay không có AS đều được chấp nhận.</p></div>
-    <button class="btn" data-clear>${ic('redo')}Làm lại</button><button class="btn pri" data-check>${ic('check')}Chấm bài</button></div>`;
+  <div class="fmain">${F.items.map((it, k) => fillItem(it, k, F, A, checked)).join('')}</div>
+  <div class="fbar${checked ? ' done' : ''}">
+    ${checked ? `<div class="ring" style="--p:${st.r / st.n * 100};width:58px;height:58px;--c:${st.r === st.n ? 'var(--ok)' : 'var(--pri)'}"><div style="width:44px;height:44px"><b style="font-size:14px">${st.r}/${st.n}</b></div></div>
+      <div class="sp"><b>${pts(st.r * .3)} / 3 điểm</b><small>${st.r === st.n ? 'Tuyệt đối. Thử thêm một đề tự sinh cho chắc tay.' : 'Ô đỏ là ô sai, đáp án đúng hiện ngay dưới câu.'}</small></div>` :
+      `<div class="sp"><b>Đã điền ${st.f}/${st.n} ô</b><div class="bar"><i style="width:${st.f / st.n * 100}%"></i></div><small>Không phân biệt hoa thường, khoảng trắng; có hay không có AS đều được.</small></div>`}
+    <button class="btn ghost" data-clear>${ic('redo')}Làm lại</button>${checked ? (F.gen ? `<button class="btn pri" data-new>${ic('spark')}Tạo đề khác</button>` : '') : `<button class="btn pri" data-check>${ic('check')}Chấm bài</button>`}
+  </div>`;
   box.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { LS.set('fset', b.dataset.set); rerender() });
   box.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { const key = F.id + b.dataset.show; fillShown.has(key) ? fillShown.delete(key) : fillShown.add(key); rerender() });
-  box.querySelectorAll('input[data-b]').forEach(inp => inp.oninput = () => { const all = LS.get('fans', {}); all[F.id] = {...(all[F.id] || {}), [inp.dataset.b]: inp.value}; LS.set('fans', all); inp.classList.remove('ok', 'no') });
-  box.querySelector('[data-check]').onclick = () => { const c = LS.get('fchk', {}); c[F.id] = 1; LS.set('fchk', c); rerender() };
-  box.querySelector('[data-clear]').onclick = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); [0, 1, 2].forEach(k => fillShown.delete(F.id + k)); rerender() };
+  box.querySelectorAll('input[data-b]').forEach(inp => {
+    const row = () => box.querySelector(`[data-row="${inp.dataset.b}"]`);
+    inp.onfocus = () => row()?.classList.add('act'); inp.onblur = () => row()?.classList.remove('act');
+    inp.oninput = () => { const all = LS.get('fans', {}); all[F.id] = {...(all[F.id] || {}), [inp.dataset.b]: inp.value}; LS.set('fans', all); inp.size = Math.max(8, Math.min(30, inp.value.length + 1)); inp.parentNode.classList.toggle('has', !!inp.value) };
+    inp.onkeydown = e => { if (e.key === 'Enter') { const all = [...box.querySelectorAll('input[data-b]')], i = all.indexOf(inp); (all[i + 1] || box.querySelector('[data-check]'))?.focus() } };
+  });
+  box.querySelectorAll('[data-row]').forEach(r => r.onclick = () => box.querySelector(`input[data-b="${r.dataset.row}"]`)?.focus());
+  const clear = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); [0, 1, 2].forEach(k => fillShown.delete(F.id + k)) };
+  box.querySelector('[data-check]')?.addEventListener('click', () => { const c = LS.get('fchk', {}); c[F.id] = 1; LS.set('fchk', c); route.keepScroll = true; route(); window.scrollTo(0, 0) });
+  box.querySelector('[data-clear]').onclick = () => { clear(); rerender() };
+  box.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { clear(); LS.set('gseed', Math.floor(Math.random() * 1e9)); route() });
 }
 
 /* ========== TỰ LUẬN ========== */
@@ -570,12 +587,12 @@ function fullExam() {
     app.querySelectorAll('[data-db]').forEach(b => b.onclick = () => { db = b.dataset.db; app.querySelectorAll('[data-db]').forEach(x => x.classList.toggle('on', x === b)) });
     app.querySelector('[data-go]').onclick = () => {
       const d = db === 'rand' ? FULL_DBS[Math.floor(Math.random() * 4)] : db;
-      LS.set('fx', {db: d, fill: FILLS[Math.floor(Math.random() * FILLS.length)].id, mcq: shuffle(MCQ).slice(0, 15).map(q => ({id: q.id, o: shuffle([0, 1, 2, 3])})), ans: {}, fa: {}, ea: {}, tick: {}, part: 1, start: Date.now(), dur: 75 * 60, done: false});
+      LS.set('fx', {db: d, fseed: Math.floor(Math.random() * 1e9), mcq: shuffle(MCQ).slice(0, 15).map(q => ({id: q.id, o: shuffle([0, 1, 2, 3])})), ans: {}, fa: {}, ea: {}, tick: {}, part: 1, start: Date.now(), dur: 75 * 60, done: false});
       rerender();
     };
     return;
   }
-  const es = ESSAYS.filter(e => e.db === F.db), FS = FILLS.find(f => f.id === F.fill);
+  const es = ESSAYS.filter(e => e.db === F.db), FS = F.fseed ? genFill(F.fseed, F.db) : FILLS.find(f => f.id === F.fill);
   const save = () => LS.set('fx', F);
   const p1 = () => F.mcq.filter((t, i) => F.ans[i] === MQ[t.id].a).length * 0.2;
   const p2 = () => FS.items.reduce((s, it) => s + Object.entries(it.blanks).filter(([n, acc]) => fillOk(F.fa[n], acc)).length, 0) * 0.3;
