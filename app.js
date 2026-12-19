@@ -73,7 +73,6 @@ let EP = LS.get('essay', {});        // id → {d: bài nháp, s: [tick rubric],
 const saveP = () => LS.set('mcq', P), saveE = () => LS.set('essay', EP);
 const viAlways = () => LS.get('vi', false);
 const PAT = Object.fromEntries(PATTERNS.map(p => [p.id, p]));
-const lessonStat = id => { const qs = MCQ.filter(q => q.l === id); const ok = qs.filter(q => P[q.id]?.r === 1).length; return {n: qs.length, ok, pct: qs.length ? Math.round(ok / qs.length * 100) : 0} };
 
 /* ---------- song ngữ ---------- */
 const trOpen = new Set();   // câu nào đã bấm Dịch thì giữ nguyên khi vẽ lại
@@ -83,27 +82,39 @@ const trBox = k => `trbox${trShown(k) ? ' show-vi' : ''}" data-k="${esc(k)}`;
 const viLine = t => t ? `<div class="vi vi-x"><span class="flag">VI</span><span>${esc(t)}</span></div>` : '';
 
 /* ---------- khung trang ---------- */
+const TOPIC = {1: 'Khái niệm', 2: 'Truy vấn 1 bảng', 3: 'Gộp nhóm', 4: 'JOIN & truy vấn con', 5: 'Tạo bảng & ràng buộc', 6: 'View & Procedure', 7: 'Trigger', 8: 'Transaction & Index', 9: 'Bảo mật'};
+const CORE = ['never', 'top', 'trig', 'proc'];
+/* Điểm dự kiến từng phần, tính từ những gì đã làm đúng */
+function ready() {
+  const ok = MCQ.filter(q => P[q.id]?.r === 1).length;
+  const chk = LS.get('fchk', {}), ans = LS.get('fans', {});
+  const fillAcc = FILLS.map(F => { if (!chk[F.id]) return 0; const A = ans[F.id] || {}; let n = 0, r = 0; F.items.forEach(it => Object.entries(it.blanks).forEach(([k, acc]) => { n++; if (fillOk(A[k], acc)) r++ })); return r / n });
+  const pat = CORE.map(id => Math.max(0, ...patList(id).map(e => (essayScore(e) ?? 0) / e.pts)));
+  const p1 = ok / MCQ.length * 3, p2 = fillAcc.reduce((a, b) => a + b, 0) / FILLS.length * 3, p3 = pat.reduce((a, b) => a + b, 0);
+  return {p1, p2, p3, total: p1 + p2 + p3, ok, fillAcc, pat};
+}
 const NAV = [
-  ['', 'home', 'Lộ trình ôn thi'],
-  ['trac-nghiem', 'quiz', 'Trắc nghiệm', 'Phần 1'],
-  ['dien-khuyet', 'blank', 'Điền khuyết', 'Phần 2'],
-  ['tu-luan', 'pen', 'Tự luận SQL', 'Phần 3'],
+  ['', 'home', 'Tổng quan'],
+  ['trac-nghiem', 'quiz', 'Trắc nghiệm', 1, 3],
+  ['dien-khuyet', 'blank', 'Điền khuyết', 2, 3],
+  ['tu-luan', 'pen', 'Tự luận SQL', 3, 4],
   ['thi-thu', 'clock', 'Thi thử 75 phút']
 ];
-function shell(cur, sub) {
-  const theme = document.documentElement.dataset.theme;
+function shell(cur) {
+  const theme = document.documentElement.dataset.theme, R = ready();
   $('#side').innerHTML = `
     <a class="brand" href="#/"><div class="logo">SQL</div><div><b>Ôn thi IS401</b><span>Information System Applications</span></div></a>
     <nav class="nav" aria-label="Mục lục">
-      ${NAV.map(([r, i, t, n]) => `<a href="#/${r}" class="${cur === r ? 'on' : ''}">${ic(i)}<span>${t}</span>${n ? `<span class="n">${n}</span>` : ''}</a>` + (r === '' ? `<div class="sub">${LESSONS.map(l => { const s = lessonStat(l.id); return `<a href="#/bai/${l.id}" class="${cur === 'bai' && +sub === l.id ? 'on' : ''}${s.pct >= 80 ? ' done' : ''}"><i>${s.pct >= 80 ? '✓' : l.id}</i>${esc(l.title)}</a>` }).join('')}</div>` : '')).join('')}
+      ${NAV.map(([r, i, t, part, max]) => { const v = part ? R['p' + part] : 0; return `<a href="#/${r}" class="${cur === r ? 'on' : ''}">${ic(i)}<span class="nt">${t}${part ? `<small>Phần ${part} · ${pts(v)}/${max} điểm</small><span class="nbar"><i style="width:${v / max * 100}%"></i></span>` : ''}</span></a>` }).join('')}
     </nav>
+    <div class="side-score"><span>Điểm dự kiến</span><b>${pts(R.total)}<small>/10</small></b></div>
     <div class="foot">
       <button class="btn sm ghost" data-theme-toggle type="button">${ic(theme === 'dark' ? 'sun' : 'moon')}${theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</button>
     </div>`;
-  $('#top').innerHTML = `<a href="#/" class="logo" aria-label="Lộ trình">SQL</a><b>Ôn thi IS401</b><span class="sp"></span>
+  $('#top').innerHTML = `<a href="#/" class="logo" aria-label="Tổng quan">SQL</a><b>Ôn thi IS401</b><span class="sp"></span><span class="pill pri">${pts(R.total)}/10</span>
     <button class="icon-btn" data-theme-toggle type="button" aria-label="Đổi giao diện sáng/tối">${ic(theme === 'dark' ? 'sun' : 'moon')}</button>`;
-  $('#bnav').innerHTML = [['', 'home', 'Lộ trình'], ['trac-nghiem', 'quiz', 'Trắc nghiệm'], ['dien-khuyet', 'blank', 'Điền khuyết'], ['tu-luan', 'pen', 'Tự luận'], ['thi-thu', 'clock', 'Thi thử']]
-    .map(([r, i, t]) => `<a href="#/${r}" class="${cur === r || (r === '' && cur === 'bai') ? 'on' : ''}">${ic(i)}<span>${t}</span></a>`).join('');
+  $('#bnav').innerHTML = [['', 'home', 'Tổng quan'], ['trac-nghiem', 'quiz', 'Trắc nghiệm'], ['dien-khuyet', 'blank', 'Điền khuyết'], ['tu-luan', 'pen', 'Tự luận'], ['thi-thu', 'clock', 'Thi thử']]
+    .map(([r, i, t]) => `<a href="#/${r}" class="${cur === r ? 'on' : ''}">${ic(i)}<span>${t}</span></a>`).join('');
 }
 
 /* ---------- định tuyến ---------- */
@@ -111,8 +122,8 @@ let timer = null;
 function route() {
   clearInterval(timer);
   const [a = '', b, c] = location.hash.replace(/^#\/?/, '').split('/');
-  shell(a, b);
-  const r = {'': home, bai: () => lesson(+b), 'trac-nghiem': () => quiz(b), 'dien-khuyet': () => fill(b), 'tu-luan': () => b ? essay(b) : essays(), 'thi-thu': fullExam}[a] || home;
+  shell(a);
+  const r = {'': home, 'trac-nghiem': () => quiz(b), 'dien-khuyet': fill, 'tu-luan': () => b === 'dang' ? dang(c) : b ? essay(b) : essays(), 'thi-thu': fullExam}[a] || home;
   r();
   if (!route.keepScroll) window.scrollTo(0, 0);
   route.keepScroll = false;
@@ -120,74 +131,55 @@ function route() {
 const rerender = () => { route.keepScroll = true; const y = scrollY; route(); window.scrollTo(0, y) };
 addEventListener('hashchange', route);
 
-/* ========== LỘ TRÌNH ========== */
-function home() {
-  const done = MCQ.filter(q => P[q.id]?.r !== undefined).length, right = MCQ.filter(q => P[q.id]?.r === 1).length;
-  const wrong = MCQ.filter(q => P[q.id]?.r === 0).length, eDone = ESSAYS.filter(e => EP[e.id]?.done).length;
-  const last = LS.get('lastLesson', 0);
-  const next = LESSONS.find(l => l.id === last && lessonStat(l.id).pct < 80) || LESSONS.find(l => lessonStat(l.id).pct < 80);
-  const resume = next ? `<a class="btn white lg" href="#/bai/${next.id}">${ic('play')}${last ? 'Học tiếp' : 'Bắt đầu'}: Bài ${next.id}</a>` : `<a class="btn white lg" href="#/thi-thu">${ic('trophy')}Bạn đã học xong, thi thử ngay</a>`;
-  app.innerHTML = `
-  <section class="hero">
-    <div class="eyebrow">CMU-IS 401 · Thi cuối kỳ 75 phút · SQL Server</div>
-    <h1>Ôn đúng trọng tâm đề thi</h1>
-    <p>Học 9 bài theo thứ tự, luyện từng phần đúng như đề thật, rồi thi thử đủ 75 phút. Câu nào tiếng Anh cũng có nút dịch bên cạnh.</p>
-    <div class="row">${resume}<a class="btn glass lg" href="#/thi-thu">${ic('clock')}Thi thử 75 phút</a></div>
-    <div class="exam-map">
-      <a href="#/trac-nghiem"><b>Phần 1 · 3 điểm</b><span>15 câu trắc nghiệm × 0,2 điểm</span></a>
-      <a href="#/dien-khuyet"><b>Phần 2 · 3 điểm</b><span>10 ô điền khuyết × 0,3 điểm</span></a>
-      <a href="#/tu-luan"><b>Phần 3 · 4 điểm</b><span>4 câu viết SQL: truy vấn, top, trigger, procedure</span></a>
-    </div>
-  </section>
-  <div class="stats">
-    <div class="stat"><b>${done}<small class="mute" style="font-size:14px;font-weight:600"> / ${MCQ.length}</small></b><span>câu trắc nghiệm đã làm</span></div>
-    <div class="stat"><b>${done ? Math.round(right / done * 100) : 0}%</b><span>tỉ lệ trả lời đúng</span></div>
-    <a class="stat" href="#/trac-nghiem/luyen" data-wrong style="color:inherit"><b style="color:${wrong ? 'var(--bad)' : 'inherit'}">${wrong}</b><span>câu sai cần ôn lại ›</span></a>
-    <div class="stat"><b>${eDone}<small class="mute" style="font-size:14px;font-weight:600"> / ${ESSAYS.length}</small></b><span>bài tự luận đã làm</span></div>
-  </div>
-
-  <div class="stage"><div class="num">1</div><div><h2>Học kiến thức</h2><p>9 bài ngắn, xếp từ dễ đến khó. Mỗi bài gồm điểm cần nhớ, các bẫy hay gặp và câu hỏi trong đề.</p></div></div>
-  <div class="lessons">${LESSONS.map(l => { const s = lessonStat(l.id); return `
-    <a class="lcard" href="#/bai/${l.id}">
-      <div class="hd"><div class="tile tone-${l.tone}">${ic(l.icon)}</div><div><div class="k">BÀI ${l.id}</div><h3>${esc(l.title)}</h3></div></div>
-      <div class="sub">${esc(l.sub)}</div>
-      <div class="ft"><div class="bar ok"><i style="width:${s.pct}%"></i></div><span>${s.ok}/${s.n} câu</span></div>
-    </a>` }).join('')}</div>
-
-  <div class="stage"><div class="num">2</div><div><h2>Luyện theo từng phần của đề</h2><p>Mỗi phần luyện đúng dạng câu hỏi sẽ gặp trong phòng thi.</p></div></div>
-  <div class="parts">
-    <a class="part" href="#/trac-nghiem"><div class="tile tone-blue">${ic('quiz')}</div><div class="pts">PHẦN 1 · 3 ĐIỂM</div><h3>Trắc nghiệm</h3><p>${MCQ.length} câu: ngân hàng đề + 3 đề thật. Có chế độ Luyện tập và Thi thử.</p></a>
-    <a class="part" href="#/dien-khuyet"><div class="tile tone-violet">${ic('blank')}</div><div class="pts">PHẦN 2 · 3 ĐIỂM</div><h3>Điền khuyết & trả lời ngắn</h3><p>Đề thật 10 ô + 2 bộ luyện thêm, và ${SHORTS.length} câu trả lời ngắn.</p></a>
-    <a class="part" href="#/tu-luan"><div class="tile tone-pink">${ic('pen')}</div><div class="pts">PHẦN 3 · 4 ĐIỂM</div><h3>Tự luận SQL</h3><p>${PATTERNS.length} khuôn mẫu + ${ESSAYS.length} bài có lời giải đã chạy thử trên SQL Server.</p></a>
-  </div>
-
-  <div class="stage"><div class="num">3</div><div><h2>Thi thử như thật</h2><p>Đủ 3 phần, bấm giờ 75 phút, tự chấm phần tự luận theo barem.</p></div></div>
-  <div class="final"><div class="tile tone-orange">${ic('trophy')}</div><div class="sp"><h3>Đề thi thử 75 phút</h3><p class="mute small">15 câu trắc nghiệm ngẫu nhiên + 1 bộ điền khuyết + 4 câu tự luận trên cùng một CSDL.</p></div><a class="btn pri" href="#/thi-thu">${ic('play')}Vào thi</a></div>`;
-  app.querySelector('[data-wrong]').onclick = () => { const s = LS.get('pr', {}); LS.set('pr', {...s, lesson: 0, src: 'all', filter: 'wrong', pos: 0}) };
+/* ========== TỔNG QUAN ========== */
+function nextTasks(R) {
+  const t = [], wrong = MCQ.filter(q => P[q.id]?.r === 0).length, fresh = MCQ.filter(q => P[q.id]?.r === undefined).length;
+  // Phần 3: dạng còn thiếu điểm nhiều nhất
+  const weak = CORE.map((id, i) => ({p: PAT[id], v: R.pat[i]})).filter(x => x.v < 1).sort((a, b) => a.v - b.v)[0];
+  if (weak) { const e = patList(weak.p.id).find(e => !EP[e.id]?.done) || patList(weak.p.id)[0]; t.push({gain: 1 - weak.v, part: 3, icon: PAT_ICON[weak.p.id], tone: weak.p.tone, title: `Luyện Dạng ${weak.p.n}: ${weak.p.name}`, sub: `${EXAM_Q[weak.p.id]} trong đề · làm bài và tự chấm theo barem`, href: '#/tu-luan/' + e.id, go: 'Làm bài'}) }
+  // Phần 1
+  if (wrong) t.push({gain: wrong / MCQ.length * 3, part: 1, icon: 'redo', tone: 'pink', title: `Ôn lại ${wrong} câu trắc nghiệm đang sai`, sub: 'Làm đúng lại thì câu được tính là đã thuộc', href: '#/trac-nghiem/luyen', set: {lesson: 0, filter: 'wrong', pos: 0}, go: 'Ôn câu sai'});
+  if (fresh) t.push({gain: fresh / MCQ.length * 3, part: 1, icon: 'quiz', tone: 'blue', title: `Làm tiếp ${fresh} câu trắc nghiệm chưa làm`, sub: 'Có nút dịch và giải thích ở mỗi câu', href: '#/trac-nghiem/luyen', set: {lesson: 0, filter: 'new', pos: 0}, go: 'Làm tiếp'});
+  // Phần 2
+  const fi = R.fillAcc.findIndex(a => a < 1);
+  if (fi >= 0) t.push({gain: (1 - R.fillAcc[fi]) / FILLS.length * 3, part: 2, icon: 'blank', tone: 'violet', title: `Làm bộ điền khuyết "${FILLS[fi].title}"`, sub: R.fillAcc[fi] ? `Lần trước đúng ${Math.round(R.fillAcc[fi] * 10)}/10 ô` : '10 ô, có gợi ý từng ô', href: '#/dien-khuyet', fset: FILLS[fi].id, go: 'Làm bộ này'});
+  return t.sort((a, b) => b.gain - a.gain).slice(0, 3);
 }
-
-/* ========== BÀI HỌC ========== */
-const LESSON_PATS = {3: ['having', 'top'], 4: ['never', 'join'], 6: ['proc'], 7: ['trig'], 8: ['tran']};
-function lesson(id) {
-  const l = LESSONS.find(x => x.id === id); if (!l) return home();
-  LS.set('lastLesson', id);
-  const s = lessonStat(id), prev = LESSONS.find(x => x.id === id - 1), next = LESSONS.find(x => x.id === id + 1);
-  const rel = ESSAYS.filter(e => (LESSON_PATS[id] || []).includes(e.pat));
-  const sh = SHORTS.filter(x => x.lesson === id);
+function home() {
+  const R = ready(), tasks = nextTasks(R), hist = LS.get('fxh', []), last = hist[hist.length - 1];
+  const parts = [
+    {n: 1, max: 3, v: R.p1, href: '#/trac-nghiem', icon: 'quiz', tone: 'blue', name: 'Trắc nghiệm', what: '15 câu × 0,2 điểm', how: `Đã thuộc ${R.ok}/${MCQ.length} câu`},
+    {n: 2, max: 3, v: R.p2, href: '#/dien-khuyet', icon: 'blank', tone: 'violet', name: 'Điền khuyết', what: '10 ô × 0,3 điểm', how: `Đã chấm ${R.fillAcc.filter(Boolean).length}/${FILLS.length} bộ`},
+    {n: 3, max: 4, v: R.p3, href: '#/tu-luan', icon: 'pen', tone: 'pink', name: 'Tự luận SQL', what: '4 câu × 1 điểm', how: `Đã vững ${R.pat.filter(x => x >= 1).length}/4 dạng`}];
+  const msg = R.total >= 9.5 ? 'Bạn đã sẵn sàng. Thi thử một lần nữa để giữ phong độ.' : R.total >= 7 ? 'Sắp tới đích rồi. Làm nốt các việc bên dưới để chạm 10 điểm.' : R.total > 0 ? 'Mỗi việc bên dưới đều cộng điểm trực tiếp. Làm lần lượt từ trên xuống.' : 'Bắt đầu từ việc đầu tiên bên dưới. Điểm dự kiến sẽ tăng sau mỗi câu bạn làm đúng.';
   app.innerHTML = `
-  <div class="crumb"><a href="#/">Lộ trình</a> › Bài ${id} / ${LESSONS.length}</div>
-  <div class="ph"><div class="tile tone-${l.tone}">${ic(l.icon)}</div><div><h1>${esc(l.title)}</h1><p>${esc(l.sub)}</p></div></div>
-  <div class="why">${ic('target')}<span><b>Vì sao cần học:</b> ${esc(l.why)}</span></div>
-  <div class="kcards">${l.cards.map(([h, p, code]) => `
-    <div class="kcard${code && code.split('\n').length > 3 ? ' wide' : ''}"><h3><span class="dot tone-${l.tone}" style="background:var(--t-${l.tone})"></span>${esc(h)}</h3><p>${esc(p)}</p>${code ? codeBlock(code) : ''}</div>`).join('')}
+  <section class="hero hero2">
+    <div class="hero-l">
+      <div class="eyebrow">CMU-IS 401 · Thi cuối kỳ 75 phút</div>
+      <h1>Mục tiêu 10 điểm</h1>
+      <p>${msg}</p>
+      <div class="hparts">${parts.map(x => `<a href="${x.href}"><span>Phần ${x.n} · ${x.name}</span><b>${pts(x.v)}<small>/${x.max}</small></b><span class="hbar"><i style="width:${x.v / x.max * 100}%"></i></span></a>`).join('')}</div>
+    </div>
+    <div class="hero-r"><div class="big-ring" style="--p:${R.total * 10}"><div><b>${pts(R.total)}</b><span>điểm dự kiến / 10</span></div></div></div>
+  </section>
+
+  <div class="sec"><div class="sec-h"><h2>Việc nên làm tiếp</h2><p>Xếp theo số điểm sẽ được cộng thêm</p></div>
+    ${tasks.length ? `<div class="tasks">${tasks.map((t, i) => `
+      <a class="task" href="${t.href}" data-task="${i}"><span class="tile tone-${t.tone}">${ic(t.icon)}</span>
+        <span class="task-t"><b>${esc(t.title)}</b><small>${esc(t.sub)}</small></span>
+        <span class="gain">+${pts(Math.max(.01, t.gain))} điểm</span><span class="btn sm ${i ? 'soft' : 'pri'}">${t.go}</span></a>`).join('')}</div>` :
+      `<div class="card done-card"><span class="tile tone-green">${ic('trophy')}</span><div><h3>Bạn đã làm đủ cả 3 phần</h3><p class="mute small">Vào thi thử 75 phút để kiểm tra lại tốc độ và độ chắc tay.</p></div><a class="btn pri" href="#/thi-thu">Thi thử</a></div>`}
   </div>
-  <div class="traps"><h3>${ic('warn')}Bẫy hay gặp trong đề</h3><ul>${l.traps.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
-  <div class="cta"><div class="mini-ring" style="--p:${s.pct}"><i>${s.pct}%</i></div><div class="sp"><h3>Làm ${s.n} câu trắc nghiệm của bài này</h3><p class="mute small">Đã đúng ${s.ok}/${s.n} câu. Đúng từ 80% trở lên thì bài được đánh dấu là hoàn thành.</p></div>
-    <button class="btn pri" data-go-quiz="${id}">${ic('play')}Luyện ngay</button></div>
-  ${rel.length ? `<div class="sec"><div class="sec-h"><h2>Tự luận dùng kiến thức bài này</h2></div><div class="elist">${rel.map(essayItem).join('')}</div></div>` : ''}
-  ${sh.length ? `<div class="sec"><div class="sec-h"><h2>Trả lời ngắn đã ra trong đề</h2></div><div class="card">${sh.map(shortItem).join('')}</div></div>` : ''}
-  <div class="row" style="margin-top:28px">${prev ? `<a class="btn" href="#/bai/${prev.id}">${ic('left')}Bài ${prev.id}</a>` : ''}<span class="sp"></span>${next ? `<a class="btn soft" href="#/bai/${next.id}">Bài ${next.id}: ${esc(next.title)}${ic('right')}</a>` : `<a class="btn soft" href="#/trac-nghiem">Sang luyện đề${ic('right')}</a>`}</div>`;
-  app.querySelector('[data-go-quiz]').onclick = () => { LS.set('pr', {...LS.get('pr', {}), lesson: id, src: 'all', filter: 'all', pos: 0}); location.hash = '#/trac-nghiem/luyen' };
+
+  <div class="sec"><div class="sec-h"><h2>Ôn theo 3 phần của đề</h2></div>
+    <div class="parts">${parts.map(x => `
+      <a class="part" href="${x.href}"><div class="part-h"><div class="tile tone-${x.tone}">${ic(x.icon)}</div><div class="mini-ring" style="--p:${x.v / x.max * 100}"><i>${Math.round(x.v / x.max * 100)}%</i></div></div>
+        <div class="pts">Phần ${x.n} · ${x.max} điểm · ${x.what}</div><h3>${x.name}</h3><p>${x.how}</p></a>`).join('')}</div>
+  </div>
+
+  <div class="final" style="margin-top:22px"><div class="tile tone-orange">${ic('trophy')}</div><div class="sp"><h3>Thi thử 75 phút</h3><p class="mute small">${last ? `Lần gần nhất: ${pts(last.t)}/10 điểm (${esc(last.d)}).` : 'Đủ 3 phần như đề thật, có bấm giờ. Nên thi khi điểm dự kiến trên 8.'}</p></div><a class="btn pri" href="#/thi-thu">${ic('play')}Vào thi</a></div>
+  <p class="small mute" style="margin-top:16px">Cách tính điểm dự kiến: Phần 1 theo số câu trắc nghiệm bạn đang trả lời đúng; Phần 2 theo kết quả chấm của 4 bộ điền khuyết; Phần 3 lấy điểm tự chấm cao nhất của mỗi dạng 26a–26d.</p>`;
+  app.querySelectorAll('[data-task]').forEach(a => a.onclick = () => { const t = tasks[+a.dataset.task]; if (t.set) LS.set('pr', {...LS.get('pr', {}), ...t.set}); if (t.fset) LS.set('fset', t.fset) });
 }
 
 /* ========== TRẮC NGHIỆM ========== */
@@ -203,7 +195,7 @@ function quiz(tab) {
 
 /* --- Luyện tập --- */
 function prList(S) {
-  return MCQ.filter(q => (!S.lesson || q.l === S.lesson) && (S.src === 'all' || q.s === S.src) &&
+  return MCQ.filter(q => (!S.lesson || q.l === S.lesson) && 
     (S.filter === 'all' || (S.filter === 'new' && P[q.id]?.r === undefined) || (S.filter === 'wrong' && P[q.id]?.r === 0) || (S.filter === 'mark' && P[q.id]?.m) || (S.filter === 'learn' && P[q.id]?.k !== 1)));
 }
 function practice() {
@@ -214,12 +206,12 @@ function practice() {
   const box = $('#qz');
   box.innerHTML = `
   <div class="card" style="padding:18px 20px">
-    <div class="row" style="margin-bottom:10px"><b class="small">Học theo bài</b></div>
-    <div class="chips hscroll">${[[0, 'Tất cả']].concat(LESSONS.map(l => [l.id, 'Bài ' + l.id])).map(([v, t]) => `<button class="chip${S.lesson === v ? ' on' : ''}" data-lesson="${v}" title="${v ? esc(LESSONS[v - 1].title) : ''}">${t}<small>${MCQ.filter(x => !v || x.l === v).length}</small></button>`).join('')}</div>
+    <div class="row" style="margin-bottom:10px"><b class="small">Chủ đề</b></div>
+    <div class="chips hscroll">${[[0, 'Tất cả']].concat(LESSONS.map(l => [l.id, TOPIC[l.id]])).map(([v, t]) => `<button class="chip${S.lesson === v ? ' on' : ''}" data-lesson="${v}" title="${v ? esc(LESSONS[v - 1].title) : ''}">${t}<small>${MCQ.filter(x => !v || x.l === v).length}</small></button>`).join('')}</div>
     <div class="row" style="margin-top:14px;gap:14px">
-      <div class="seg">${[['all', 'Tất cả'], ['TB', 'Ngân hàng'], ['DIEU', 'Đề 25-26'], ['LOI', 'Đề 22-23'], ['MID', 'Giữa kỳ']].map(([v, t]) => `<button class="${S.src === v ? 'on' : ''}" data-src="${v}">${t}</button>`).join('')}</div>
       <div class="seg">${[['all', 'Mọi câu'], ['new', 'Chưa làm'], ['wrong', 'Làm sai'], ['mark', 'Đánh dấu']].map(([v, t]) => `<button class="${S.filter === v ? 'on' : ''}" data-filter="${v}">${t} <span class="mute">${cnt(v)}</span></button>`).join('')}</div>
     </div>
+    ${S.lesson ? `<details class="memo"><summary>${ic('warn')}Ghi nhớ nhanh: bẫy hay gặp ở chủ đề ${TOPIC[S.lesson]}</summary><ul>${LESSONS[S.lesson - 1].traps.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
   </div>
   <div class="row" style="margin:18px 0 12px">
     <div class="seg">${[['pick', 'Chọn đáp án'], ['flash', 'Lật thẻ ghi nhớ']].map(([v, t]) => `<button class="${S.mode === v ? 'on' : ''}" data-mode="${v}">${t}</button>`).join('')}</div>
@@ -230,7 +222,7 @@ function practice() {
   <div class="layout2">
     <div>
       <div class="qcard ${trBox(q.id)}" id="qc">
-        <div class="qmeta"><span class="pill pri">Câu ${S.pos + 1} / ${list.length}</span><span class="pill tone-${LESSONS[q.l - 1].tone}">Bài ${q.l}</span><span class="pill">${esc(SRC[q.s])}</span><span class="sp"></span>
+        <div class="qmeta"><span class="pill pri">Câu ${S.pos + 1} / ${list.length}</span><span class="pill tone-${LESSONS[q.l - 1].tone}">${TOPIC[q.l]}</span><span class="sp"></span>
           <button class="btn sm ghost" data-mark title="Đánh dấu để xem lại">${ic('flag')}${st.m ? 'Bỏ đánh dấu' : 'Đánh dấu'}</button></div>
         <div class="qhead"><div class="qtext">${esc(q.q)}</div>${trBtn(q.id)}</div>
         ${viLine(q.v)}
@@ -248,7 +240,6 @@ function practice() {
   </div>`}`;
   const set = o => { LS.set('pr', Object.assign(S, o)); rerender() };
   box.querySelectorAll('[data-lesson]').forEach(b => b.onclick = () => set({lesson: +b.dataset.lesson, pos: 0}));
-  box.querySelectorAll('[data-src]').forEach(b => b.onclick = () => set({src: b.dataset.src, pos: 0}));
   box.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => set({filter: b.dataset.filter, pos: 0}));
   box.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => set({mode: b.dataset.mode}));
   box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => set({pos: +b.dataset.go}));
@@ -299,7 +290,7 @@ function mExam() {
     <div class="card">
       <h2>Tạo đề trắc nghiệm</h2><p class="mute" style="margin-top:4px">Câu hỏi và thứ tự đáp án được xáo trộn mỗi lần. Thời gian: 1 phút mỗi câu.</p>
       <div style="margin-top:18px"><b class="small">Số câu</b><div class="chips" style="margin-top:8px">${[[15, '15 câu (như đề thật)'], [20, '20 câu (như ngân hàng)'], [30, '30 câu'], [50, '50 câu'], [999, 'Tất cả']].map(([v, t]) => `<button class="chip${cfg.n === v ? ' on' : ''}" data-n="${v}">${t}</button>`).join('')}</div></div>
-      <div style="margin-top:16px"><b class="small">Phạm vi</b><div class="chips" style="margin-top:8px">${[['all', 'Toàn bộ'], ['wrong', 'Chỉ câu từng làm sai']].concat(LESSONS.map(l => [String(l.id), 'Bài ' + l.id])).map(([v, t]) => `<button class="chip${cfg.scope === v ? ' on' : ''}" data-scope="${v}">${t}</button>`).join('')}</div></div>
+      <div style="margin-top:16px"><b class="small">Phạm vi</b><div class="chips" style="margin-top:8px">${[['all', 'Toàn bộ'], ['wrong', 'Chỉ câu từng làm sai']].concat(LESSONS.map(l => [String(l.id), TOPIC[l.id]])).map(([v, t]) => `<button class="chip${cfg.scope === v ? ' on' : ''}" data-scope="${v}">${t}</button>`).join('')}</div></div>
       <div style="margin-top:16px"><b class="small">Cách chấm</b><div class="chips" style="margin-top:8px">${[['end', 'Nộp bài mới hiện đáp án'], ['instant', 'Hiện đáp án ngay khi chọn']].map(([v, t]) => `<button class="chip${cfg.mode === v ? ' on' : ''}" data-mode="${v}">${t}</button>`).join('')}</div></div>
       <div class="row" style="margin-top:22px"><button class="btn pri lg" data-start ${pool() ? '' : 'disabled'}>${ic('play')}Bắt đầu ${Math.min(cfg.n, pool())} câu</button>${pool() ? '' : '<span class="mute small">Chưa có câu nào trong phạm vi này.</span>'}</div>
     </div>
@@ -322,7 +313,7 @@ function mExam() {
   <div class="layout2">
     <div>
       <div class="qcard ${trBox(q.id)}">
-        <div class="qmeta"><span class="pill pri">Câu ${X.pos + 1} / ${X.qs.length}</span><span class="pill">${esc(SRC[q.s])}</span></div>
+        <div class="qmeta"><span class="pill pri">Câu ${X.pos + 1} / ${X.qs.length}</span></div>
         <div class="qhead"><div class="qtext">${esc(q.q)}</div>${trBtn(q.id)}</div>${viLine(q.v)}
         <div class="opts${monoQ(q)}">${it.o.map((k, j) => { const c = inst ? (k === q.a ? ' ok' : k === a ? ' no' : '') : (k === a ? ' sel' : ''); return `<button class="opt${c}" data-a="${k}" ${inst ? 'disabled' : ''}><span class="L">${L[j]}</span>${optText(q, k)}${ic(k === q.a ? 'check' : 'x', 'ic')}</button>` }).join('')}</div>
         ${inst ? `<div class="ex${a === q.a ? '' : ' bad'}"><b class="h">${ic(a === q.a ? 'check' : 'x')}${a === q.a ? 'Chính xác!' : 'Chưa đúng'}</b>${esc(q.e)}</div>` : ''}
@@ -369,7 +360,7 @@ function mxResult(X) {
   <div class="sec"><div class="sec-h"><h2>Xem lại bài làm</h2><p>Câu sai được xếp lên trước</p></div>
   ${X.qs.map((t, p) => ({t, p})).sort((x, y) => (X.ans[x.p] === MQ[x.t.id].a) - (X.ans[y.p] === MQ[y.t.id].a)).map(({t, p}) => { const q = MQ[t.id], a = X.ans[p], ok = a === q.a; return `
     <div class="qcard ${trBox(q.id)}" style="margin-bottom:12px">
-      <div class="qmeta"><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? ic('check') + 'Đúng' : a === undefined ? 'Bỏ trống' : ic('x') + 'Sai'}</span><span class="pill">Câu ${p + 1}</span><span class="pill">Bài ${q.l}</span></div>
+      <div class="qmeta"><span class="pill ${ok ? 'ok' : 'bad'}">${ok ? ic('check') + 'Đúng' : a === undefined ? 'Bỏ trống' : ic('x') + 'Sai'}</span><span class="pill">Câu ${p + 1}</span><span class="pill">${TOPIC[q.l]}</span></div>
       <div class="qhead"><div class="qtext" style="font-size:16px">${esc(q.q)}</div>${trBtn(q.id)}</div>${viLine(q.v)}
       <div class="opts${monoQ(q)}">${t.o.map((k, j) => `<div class="opt${k === q.a ? ' ok' : k === a ? ' no' : ''}"><span class="L">${L[j]}</span>${optText(q, k)}${ic(k === q.a ? 'check' : 'x', 'ic')}</div>`).join('')}</div>
       <div class="ex${ok ? '' : ' bad'}">${esc(q.e)}</div>
@@ -394,14 +385,11 @@ function fillSql(it, setId, A, checked) {
     return `<span class="blank"><input data-b="${n}" value="${esc(v)}" class="${cls}" placeholder="${n}" size="${Math.max(6, Math.min(24, (acc[0] || '').length + 1))}" autocomplete="off" spellcheck="false" aria-label="Ô ${n}: ${esc(it.hints[n])}"></span>`;
   }).join('')}</code></pre>`;
 }
-function fill(tab) {
-  tab = tab === 'ngan' ? 'ngan' : 'dien';
+function fill() {
   app.innerHTML = `
-  <div class="ph"><div class="tile tone-violet">${ic('blank')}</div><div><h1>Điền khuyết & trả lời ngắn</h1><p>Phần 2 của đề: 10 ô × 0,3 điểm. Các đề cũ thì Phần 2 là trả lời ngắn.</p></div></div>
-  <div class="seg" style="margin-bottom:18px"><button class="${tab === 'dien' ? 'on' : ''}" data-tab="dien">Điền khuyết (đề 25-26)</button><button class="${tab === 'ngan' ? 'on' : ''}" data-tab="ngan">Trả lời ngắn (đề cũ)</button></div>
+  <div class="ph"><div class="tile tone-violet">${ic('blank')}</div><div><h1>Điền khuyết</h1><p>Phần 2 của đề: 3 câu lệnh, 10 ô × 0,3 điểm. Có bộ đề thật và 3 bộ luyện thêm cùng dạng.</p></div></div>
   <div id="fz"></div>`;
-  app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => location.hash = '#/dien-khuyet/' + (b.dataset.tab === 'ngan' ? 'ngan' : ''));
-  tab === 'dien' ? fillSets() : shorts();
+  fillSets();
 }
 const fillShown = new Set();   // các câu đã bấm "Xem đáp án"
 function fillItem(it, k, F, A, checked) {
@@ -439,106 +427,118 @@ function fillSets() {
   box.querySelector('[data-check]').onclick = () => { const c = LS.get('fchk', {}); c[F.id] = 1; LS.set('fchk', c); rerender() };
   box.querySelector('[data-clear]').onclick = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); [0, 1, 2].forEach(k => fillShown.delete(F.id + k)); rerender() };
 }
-function shortItem(s, i) {
-  return `<div class="sa ${trBox(s.en)}">
-    <div class="qmeta"><span class="pill">${esc(s.src)}</span><span class="pill tone-${LESSONS[s.lesson - 1].tone}">Bài ${s.lesson}</span></div>
-    <div class="qhead"><div class="qtext" style="font-size:16px">${esc(s.en)}</div>${trBtn(s.en)}</div>${viLine(s.vi)}
-    <details style="margin-top:12px"><summary class="btn sm soft" style="list-style:none;display:inline-flex">${ic('eye')}Xem đáp án mẫu</summary>
-      ${s.sql ? codeBlock(s.sql) : `<p style="margin-top:12px;font-size:15px">${esc(s.ans)}</p><div class="vi" style="margin-top:10px"><span class="flag">VI</span><span>${esc(s.ansvi)}</span></div>`}
-      ${s.note ? `<div class="note"><b>Lưu ý:</b> ${esc(s.note)}</div>` : ''}
-    </details></div>`;
-}
-function shorts() {
-  $('#fz').innerHTML = `<div class="why">${ic('spark')}<span><b>Cách làm:</b> trả lời bằng tiếng Anh, 2–3 câu đủ ý. Câu viết lệnh thì nhớ đúng từng từ khóa (WITH PASSWORD =, FOR LOGIN, ON ... TO / FROM).</span></div>
-  <div class="card" style="margin-top:14px">${SHORTS.map(shortItem).join('')}</div>`;
-}
 
 /* ========== TỰ LUẬN ========== */
 const PAT_ICON = {never: 'search', top: 'trophy', having: 'sigma', proc: 'code', trig: 'bolt', join: 'link', tran: 'shield'};
+const EXAM_Q = {never: 'Câu 26a', top: 'Câu 26b', trig: 'Câu 26c', proc: 'Câu 26d'};
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const markKeys = (text, keys) => esc(text).replace(new RegExp('(' + keys.map(reEsc).join('|') + ')', 'gi'), '<mark>$1</mark>');
-const flowHtml = p => `<div class="flow">${p.flow.map((s, i) => `<span class="step"><i>${i + 1}</i>${esc(s)}</span>`).join(`<span class="arr">${ic('right')}</span>`)}</div>`;
+const pts = x => (Math.round(x * 100) / 100).toString().replace('.', ',');
+const flowHtml = p => `<ol class="flow">${p.flow.map((s, i) => `<li><i>${i + 1}</i><span>${esc(s)}</span></li>`).join('')}</ol>`;
 const demoHtml = p => `<div class="demo">${p.demo.map(d => d.op ? `<div class="op"><span>${esc(d.op)}</span>${ic('right')}</div>` : `
   <div class="mini${d.res ? ' res' : ''}"><b>${esc(d.t)}</b><table><tr>${d.h.map(h => `<th>${esc(h)}</th>`).join('')}</tr>${d.r.map((r, i) => `<tr class="${(d.hl || []).includes(i) ? 'hl' : ''}">${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>`).join('')}</div>
-  <p class="small mute" style="margin-top:8px">${ic('eye')} ${esc(p.note)}</p>`;
+  <p class="demo-note">${esc(p.note)}</p>`;
+const patList = id => ESSAYS.filter(e => e.pat === id);
+const essayScore = e => { const t = EP[e.id]?.s; return t ? t.filter(Boolean).length / e.rub.length * e.pts : null };
 function essayItem(e) {
-  const st = EP[e.id] || {}, p = PAT[e.pat], score = st.s ? st.s.filter(Boolean).length / e.rub.length * e.pts : null;
-  return `<a class="eitem" href="#/tu-luan/${e.id}"><div class="tile tone-${p.tone}" style="width:40px;height:40px;border-radius:13px">${ic(PAT_ICON[e.pat])}</div>
-    <div class="tx"><b>${markKeys(e.en, p.keys)}</b><span>${esc(SCHEMAS[e.db].name)} · ${esc(e.src)} · ${e.pts} điểm · Dạng ${p.n}</span></div>
-    <div class="st">${st.done ? `<span class="pill ok">${ic('check')}${score !== null ? score.toFixed(2).replace(/\.?0+$/, '') + 'đ' : 'Đã làm'}</span>` : `<span class="pill">Chưa làm</span>`}</div></a>`;
+  const st = EP[e.id] || {}, p = PAT[e.pat], sc = essayScore(e);
+  return `<a class="erow" href="#/tu-luan/${e.id}">
+    <span class="erow-ic tone-${p.tone}">${ic(PAT_ICON[e.pat])}</span>
+    <span class="erow-t"><b>${esc(e.vi)}</b><small>${esc(SCHEMAS[e.db].name)} · ${esc(e.src)} · ${pts(e.pts)} điểm</small></span>
+    ${st.done ? `<span class="pill ok">${ic('check')}${sc !== null ? pts(sc) + '/' + pts(e.pts) + 'đ' : 'Đã làm'}</span>` : `<span class="erow-go">Làm bài${ic('right')}</span>`}
+  </a>`;
+}
+function dcard(p) {
+  const list = patList(p.id), done = list.filter(e => EP[e.id]?.done).length;
+  return `<a class="dcard tone-${p.tone}" href="#/tu-luan/dang/${p.id}">
+    <span class="dnum" aria-hidden="true">${p.n}</span>
+    <span class="dq">${EXAM_Q[p.id] ? EXAM_Q[p.id] + ' trong đề' : 'Đề cũ'}</span>
+    <h3>${esc(p.name)}</h3>
+    <span class="dkeys">${p.keys.slice(0, 3).map(k => `<code>${esc(k)}</code>`).join('')}</span>
+    <span class="dprog"><span class="dbar"><i style="width:${done / list.length * 100}%"></i></span>${done}/${list.length} bài</span>
+  </a>`;
 }
 function essays() {
-  const tab = LS.get('etab2', 'pat');
+  const core = PATTERNS.filter(p => EXAM_Q[p.id]), old = PATTERNS.filter(p => !EXAM_Q[p.id]);
   app.innerHTML = `
-  <div class="ph"><div class="tile tone-pink">${ic('pen')}</div><div><h1>Tự luận SQL</h1><p>Phần 3 của đề: 4 câu × 1 điểm. Đọc đề → nhận ra dạng → lấy khung mẫu → thay tên bảng, cột. Mọi lời giải đã chạy thử trên SQL Server.</p></div></div>
-  <div class="seg" style="margin-bottom:18px"><button class="${tab === 'pat' ? 'on' : ''}" data-et="pat">Học theo ${PATTERNS.length} dạng đề</button><button class="${tab === 'db' ? 'on' : ''}" data-et="db">${ESSAYS.length} bài theo CSDL</button></div>
-  ${tab === 'pat' ? `
-  <div class="why">${ic('spark')}<span><b>Đề cuối kỳ luôn có 4 câu:</b> Dạng 1 (chưa từng), Dạng 2 (top 3), Dạng 3 (trigger), Dạng 4 (procedure). Nắm chắc 4 dạng đầu là đã có 4 điểm; dạng 5–7 gặp ở đề cũ.</span></div>
-  <div class="dangnav">${PATTERNS.map(p => `<a href="#d-${p.id}" class="chip" data-jump="${p.id}">Dạng ${p.n} · ${esc(p.name)}</a>`).join('')}</div>
-  ${PATTERNS.map(p => { const list = ESSAYS.filter(e => e.pat === p.id); return `
-  <section class="dang" id="d-${p.id}">
-    <div class="dang-h"><div class="tile tone-${p.tone}">${ic(PAT_ICON[p.id])}</div><div><div class="k">DẠNG ${p.n}</div><h2>${esc(p.name)}</h2></div><span class="sp"></span><span class="pill">${list.length} bài</span></div>
-    <div class="dang-b">
-      <div>
-        <h3 class="sm-h">Nhận ra khi đề có</h3>
-        <div class="keys">${p.keys.map(k => `<mark>${esc(k)}</mark>`).join('')}</div>
-        <p class="look-p">${esc(p.look)}</p>
-        <h3 class="sm-h">Các bước viết</h3>${flowHtml(p)}
-      </div>
-      <div><h3 class="sm-h">Hình dung bằng dữ liệu</h3>${demoHtml(p)}</div>
-    </div>
-    <details class="tpl"><summary class="btn sm soft">${ic('code')}Xem khung mẫu</summary>${codeBlock(p.code)}</details>
-    <h3 class="sm-h" style="margin-top:16px">Luyện dạng này</h3>
-    <div class="elist">${list.map(essayItem).join('')}</div>
-  </section>` }).join('')}` :
-  Object.keys(SCHEMAS).map(db => `
-  <div class="sec"><div class="sec-h"><h2>${esc(SCHEMAS[db].name)}</h2><p>${esc(SCHEMAS[db].from)}</p></div>
-    ${schemaHtml(db)}<div class="elist" style="margin-top:12px">${ESSAYS.filter(e => e.db === db).map(essayItem).join('')}</div></div>`).join('')}`;
-  app.querySelectorAll('[data-et]').forEach(b => b.onclick = () => { LS.set('etab2', b.dataset.et); rerender() });
-  app.querySelectorAll('[data-jump]').forEach(a => a.onclick = ev => { ev.preventDefault(); document.getElementById('d-' + a.dataset.jump).scrollIntoView({behavior: 'smooth', block: 'start'}) });
+  <div class="ph"><div class="tile tone-pink">${ic('pen')}</div><div><h1>Tự luận SQL</h1><p>Phần 3 của đề có 4 câu, mỗi câu luôn là một dạng cố định. Chọn một dạng để học cách nhận ra và cách viết, rồi luyện các bài có lời giải.</p></div></div>
+  <div class="dgrid">${core.map(dcard).join('')}</div>
+  <div class="sec-h" style="margin-top:34px"><h2>Dạng gặp ở đề cũ</h2><p>Nên xem qua nếu còn thời gian</p></div>
+  <div class="dgrid three">${old.map(dcard).join('')}</div>`;
 }
+function dang(id) {
+  const p = PAT[id]; if (!p) return essays();
+  const list = patList(id), i = PATTERNS.indexOf(p), prev = PATTERNS[i - 1], next = PATTERNS[i + 1];
+  const todo = list.find(e => !EP[e.id]?.done) || list[0];
+  app.innerHTML = `
+  <div class="crumb"><a href="#/tu-luan">Tự luận SQL</a> › Dạng ${p.n}</div>
+  <section class="dhero tone-${p.tone}">
+    <span class="dnum" aria-hidden="true">${p.n}</span>
+    <span class="dq">${EXAM_Q[p.id] ? EXAM_Q[p.id] + ' trong đề cuối kỳ' : 'Gặp ở đề cũ'}</span>
+    <h1>${esc(p.name)}</h1>
+    <p>${esc(p.look)}</p>
+    <div class="dkeys"><span>Nhận ra khi đề có</span>${p.keys.map(k => `<code>${esc(k)}</code>`).join('')}</div>
+    <a class="btn pri" href="#/tu-luan/${todo.id}">${ic('play')}Luyện ngay bài ${list.indexOf(todo) + 1}/${list.length}</a>
+  </section>
+  <div class="dsec"><h2>Các bước viết</h2>${flowHtml(p)}</div>
+  <div class="dsec"><h2>Hình dung bằng dữ liệu</h2><div class="card">${demoHtml(p)}</div></div>
+  <div class="dsec"><h2>Khung mẫu</h2><p class="dsub">Chép khung này, rồi thay phần trong dấu &lt; &gt; bằng tên bảng và cột của đề.</p>${codeBlock(p.code)}</div>
+  <div class="dsec"><h2>Luyện ${list.length} bài</h2><div class="elist">${list.map(essayItem).join('')}</div></div>
+  <div class="row" style="margin-top:26px">${prev ? `<a class="btn" href="#/tu-luan/dang/${prev.id}">${ic('left')}Dạng ${prev.n}</a>` : ''}<span class="sp"></span>${next ? `<a class="btn soft" href="#/tu-luan/dang/${next.id}">Dạng ${next.n}: ${esc(next.name)}${ic('right')}</a>` : ''}</div>`;
+}
+const STEPS = ['Đọc đề', 'Tự viết', 'Đối chiếu'];
 function essay(id) {
   const e = ES[id]; if (!e) return essays();
-  const st = EP[id] || {}, p = PAT[e.pat], i = ESSAYS.indexOf(e), prev = ESSAYS[i - 1], next = ESSAYS[i + 1];
-  const ticks = st.s || e.rub.map(() => false), score = ticks.filter(Boolean).length / e.rub.length * e.pts;
-  const found = p.keys.filter(k => e.en.toLowerCase().includes(k.toLowerCase()));
-  const map = ESSAY_MAP[id] || [];
-  app.innerHTML = `
-  <div class="crumb"><a href="#/tu-luan">Tự luận SQL</a> › Dạng ${p.n} · ${esc(p.name)} › ${esc(SCHEMAS[e.db].name)}</div>
-  <div class="qcard ${trBox(e.id)}">
-    <div class="qmeta"><span class="pill">${esc(e.src)}</span><span class="pill pri">${e.pts} điểm</span></div>
-    <div class="qhead"><div class="qtext">${markKeys(e.en, p.keys)}</div>${trBtn(e.id)}</div>${viLine(e.vi)}
-    ${schemaHtml(e.db)}
-  </div>
-  <div class="card" style="margin-top:16px">
-    <div class="stepno"><i>1</i><h3>Nhận dạng đề</h3></div>
-    <div class="recog"><span>Thấy ${found.length ? found.map(k => `<mark>${esc(k)}</mark>`).join(' ') : 'yêu cầu này'}</span>${ic('right')}<span class="pill tone-${p.tone}" style="font-size:14px;padding:6px 14px">${ic(PAT_ICON[p.id])}Dạng ${p.n} · ${esc(p.name)}</span></div>
-    <p class="look-p">${esc(p.look)}</p>
-    <div class="dang-b" style="margin-top:6px"><div><h3 class="sm-h">Các bước viết</h3>${flowHtml(p)}</div><div><h3 class="sm-h">Hình dung bằng dữ liệu</h3>${demoHtml(p)}</div></div>
-  </div>
-  <div class="card" style="margin-top:16px">
-    <div class="stepno"><i>2</i><h3>Lấy khung mẫu, thay vào cho bài này</h3></div>
-    <div class="fitmap">
-      <div><h3 class="sm-h">Khung mẫu Dạng ${p.n}</h3>${codeBlock(p.code)}</div>
-      <div><h3 class="sm-h">Bài này điền gì vào khung</h3>
-        <div class="slots">${map.map(([a, b]) => `<div class="slot"><span>${esc(a)}</span><code>${esc(b)}</code></div>`).join('')}</div>
-      </div>
+  const st = EP[id] || {}, p = PAT[e.pat], step = st.step || 0, h = st.h || 0;
+  const same = patList(e.pat), k = same.indexOf(e), nextSame = same[k + 1];
+  const found = p.keys.filter(x => e.en.toLowerCase().includes(x.toLowerCase()));
+  const ticks = st.s || e.rub.map(() => false), score = ticks.filter(Boolean).length / e.rub.length * e.pts, each = e.pts / e.rub.length;
+  const hint = (n, title, body) => `<div class="hint${h >= n ? ' open' : ''}">
+    ${h >= n ? `<b class="hint-t"><i>${n}</i>${title}</b>${body}` : `<button class="hint-btn" data-h="${n}" ${n > h + 1 ? 'disabled' : ''}><i>${n}</i>${title}<span class="sp"></span>${n > h + 1 ? 'Mở gợi ý ' + (n - 1) + ' trước' : 'Mở'}</button>`}</div>`;
+  let body = '';
+  if (step === 0) body = `
+    <div class="qcard ${trBox(e.id)}">
+      <div class="qmeta"><span class="pill">${esc(e.src)}</span><span class="pill pri">${pts(e.pts)} điểm</span><span class="pill">${esc(SCHEMAS[e.db].name)}</span></div>
+      <div class="qhead"><div class="qtext">${markKeys(e.en, p.keys)}</div>${trBtn(e.id)}</div>${viLine(e.vi)}
     </div>
-    <h3 class="sm-h" style="margin-top:18px">Tự viết thử</h3>
-    <textarea class="ans" data-draft spellcheck="false" placeholder="Viết câu SQL của bạn ở đây... (tự động lưu)">${esc(st.d || '')}</textarea>
-  </div>
-  <div class="card" style="margin-top:16px">
-    <div class="row"><div class="stepno" style="margin:0"><i>3</i><h3>So với lời giải và tự chấm</h3></div><span class="sp"></span>${st.open ? '' : `<button class="btn pri" data-open>${ic('eye')}Xem lời giải</button>`}</div>
-    ${st.open ? `${codeBlock(e.sql)}
-      <h3 class="sm-h" style="margin-top:18px">Vì sao viết như vậy</h3><ul class="why-list">${e.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
-      <h3 class="sm-h" style="margin-top:18px">Tự chấm theo barem</h3><p class="small mute">Mỗi ý ${(e.pts / e.rub.length).toFixed(3).replace(/\.?0+$/, '')} điểm. Tích vào những ý bài của bạn đã làm đúng.</p>
-      <div class="rub">${e.rub.map((r, k) => `<label class="${ticks[k] ? 'on' : ''}"><input type="checkbox" data-tick="${k}" ${ticks[k] ? 'checked' : ''}><span>${esc(r)}</span><em>+${(e.pts / e.rub.length).toFixed(3).replace(/\.?0+$/, '')}</em></label>`).join('')}</div>
-      <div class="row" style="margin-top:14px"><span class="pill ${score === e.pts ? 'ok' : 'pri'}" style="font-size:14px;padding:6px 14px">Điểm tự chấm: ${score.toFixed(2).replace(/\.?0+$/, '') || 0} / ${e.pts}</span></div>` : `<p class="mute small" style="margin-top:6px">Tự viết trước rồi hãy mở lời giải: nhớ lâu hơn nhiều so với chỉ đọc.</p>`}
-  </div>
-  <div class="row" style="margin-top:22px">${prev ? `<a class="btn" href="#/tu-luan/${prev.id}">${ic('left')}Bài trước</a>` : ''}<span class="sp"></span>${next ? `<a class="btn soft" href="#/tu-luan/${next.id}">Bài tiếp${ic('right')}</a>` : ''}</div>`;
+    <div class="recog tone-${p.tone}"><span class="recog-ic">${ic(PAT_ICON[p.id])}</span><div>
+      <b>Đây là Dạng ${p.n}: ${esc(p.name)}</b>
+      <p>${found.length ? `Vì đề có ${found.map(x => `<code>${esc(x)}</code>`).join(' và ')}. ` : ''}${esc(p.look)}</p>
+      <a href="#/tu-luan/dang/${p.id}">Xem lại cách làm Dạng ${p.n}${ic('right')}</a></div></div>
+    <div class="card" style="margin-top:14px;padding:16px 20px">${schemaHtml(e.db, innerWidth > 860)}</div>
+    <div class="pnav"><span class="sp"></span><button class="btn pri lg" data-step="1">Bắt đầu viết${ic('right')}</button></div>`;
+  if (step === 1) body = `
+    <div class="qmini ${trBox(e.id)}"><div class="qhead"><div class="qtext">${markKeys(e.en, p.keys)}</div>${trBtn(e.id)}</div>${viLine(e.vi)}</div>
+    <div class="write">
+      <div class="editor"><div class="ed-h"><span class="ed-dots"><i></i><i></i><i></i></span><span>Bài làm của bạn</span><span class="sp"></span><small data-saved>${st.d ? 'Đã lưu' : 'Tự động lưu'}</small></div>
+        <textarea data-draft spellcheck="false" placeholder="-- Viết câu SQL ở đây&#10;SELECT ...">${esc(st.d || '')}</textarea></div>
+      <aside class="hints"><h3>Bí thì mở gợi ý</h3><p>Mở lần lượt từng cái, cố tự nghĩ trước khi mở cái tiếp theo.</p>
+        ${hint(1, 'Các bước viết', flowHtml(p))}
+        ${hint(2, 'Khung mẫu Dạng ' + p.n, codeBlock(p.code))}
+        ${hint(3, 'Bài này điền gì vào khung', `<div class="slots">${(ESSAY_MAP[id] || []).map(([a, b]) => `<div class="slot"><span>${esc(a)}</span><code>${esc(b)}</code></div>`).join('')}</div>`)}
+      </aside>
+    </div>
+    <div class="pnav"><button class="btn" data-step="0">${ic('left')}Đọc lại đề</button><span class="sp"></span><button class="btn pri lg" data-step="2">${ic('eye')}Xem lời giải</button></div>`;
+  if (step === 2) body = `
+    <div class="cmp${st.d ? ' two' : ''}">
+      ${st.d ? `<div><h3 class="sm-h">Bài của bạn</h3><pre class="code mine"><code>${hl(st.d)}</code></pre></div>` : ''}
+      <div><h3 class="sm-h">Lời giải đã chạy thử trên SQL Server</h3>${codeBlock(e.sql)}</div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Vì sao viết như vậy</h3><ul class="why-list">${e.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>
+    <div class="card grade" style="margin-top:16px">
+      <div class="grade-h"><div class="ring" style="--p:${score / e.pts * 100};--c:${score === e.pts ? 'var(--ok)' : 'var(--pri)'};width:84px;height:84px"><div style="width:66px;height:66px"><b style="font-size:19px">${pts(score)}</b></div></div>
+        <div><h3>Tự chấm theo barem</h3><p class="mute small">Tích những ý bài của bạn đã làm đúng. Mỗi ý ${pts(each)} điểm, tối đa ${pts(e.pts)} điểm.</p></div></div>
+      <div class="rub">${e.rub.map((r, j) => `<label class="${ticks[j] ? 'on' : ''}"><input type="checkbox" data-tick="${j}" ${ticks[j] ? 'checked' : ''}><span>${esc(r)}</span><em>+${pts(each)}</em></label>`).join('')}</div>
+    </div>
+    <div class="pnav"><button class="btn" data-step="1">${ic('left')}Sửa bài</button><span class="sp"></span>${nextSame ? `<a class="btn pri lg" href="#/tu-luan/${nextSame.id}">Bài tiếp cùng dạng${ic('right')}</a>` : `<a class="btn pri lg" href="#/tu-luan">Chọn dạng khác${ic('right')}</a>`}</div>`;
+  app.innerHTML = `
+  <div class="crumb"><a href="#/tu-luan">Tự luận SQL</a> › <a href="#/tu-luan/dang/${p.id}">Dạng ${p.n} · ${esc(p.name)}</a> › Bài ${k + 1}/${same.length}</div>
+  <nav class="stepper" aria-label="Các bước làm bài">${STEPS.map((s, j) => `<button class="${j === step ? 'on' : ''}${j < step ? ' done' : ''}" data-step="${j}" ${j === step ? 'aria-current="step"' : ''}><i>${j < step ? ic('check') : j + 1}</i><span>${s}</span></button>`).join('<span class="sline" aria-hidden="true"></span>')}</nav>
+  ${body}`;
   const upd = o => { EP[id] = {...(EP[id] || {}), ...o}; saveE() };
-  app.querySelector('[data-draft]').oninput = ev => upd({d: ev.target.value});
-  const op = app.querySelector('[data-open]'); if (op) op.onclick = () => { upd({open: 1, done: 1}); rerender() };
+  app.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const s = +b.dataset.step; upd(s === 2 ? {step: s, done: 1, open: 1} : {step: s}); route() });
+  app.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { upd({h: +b.dataset.h}); rerender() });
+  const dr = app.querySelector('[data-draft]'); if (dr) dr.oninput = () => { upd({d: dr.value}); app.querySelector('[data-saved]').textContent = 'Đã lưu' };
   app.querySelectorAll('[data-tick]').forEach(c => c.onchange = () => { const t = (EP[id]?.s || e.rub.map(() => false)).slice(); t[+c.dataset.tick] = c.checked; upd({s: t}); rerender() });
 }
 
