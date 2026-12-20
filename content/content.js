@@ -230,6 +230,9 @@ window.FILL_TYPES = [
        hints: {7: 'Hàm đếm số dòng của T', 8: 'Bảng chứa các đơn hàng', 9: 'Từ khóa lọc nhóm (đi sau GROUP BY)', 10: 'Điều kiện: số đơn > 10'}}]
   };
   FILLS.forEach(f => f.items.forEach((it, i) => Object.assign(it, X[f.id][i], {type: i})));
+  // Bộ luyện thêm đánh số ô [16]–[25] giống đề thật
+  const sh = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [+k + 15, v]));
+  FILLS.filter(f => !f.real).forEach(f => f.items.forEach(it => { it.sql = it.sql.replace(/\[(\d+)\]/g, (_, n) => `[${+n + 15}]`); it.blanks = sh(it.blanks); it.hints = sh(it.hints) }));
 })();
 
 /* ===== Bổ sung cho Phần 3: nhận dạng đề, hình minh họa, cách điền khung ===== */

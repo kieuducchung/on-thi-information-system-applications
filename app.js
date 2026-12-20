@@ -381,13 +381,73 @@ function schemaHtml(db, open = false) {
   return `<details class="sch"${open ? ' open' : ''}><summary>${ic('db')}Lược đồ CSDL ${esc(S.name)} <span class="mute small">(${esc(S.from)})</span></summary>
   <div class="schema">${S.tables.map(([t, ...cols]) => `<div class="tbl"><b>${t}</b><ul>${cols.map(c => { const m = c.match(/^(\S+)\s*(.*)$/); const pk = /PK/.test(c), fk = /FK/.test(c); return `<li>${esc(m[1])}${pk ? '<em class="pk">PK</em>' : ''}${fk ? '<em class="fk">FK</em>' : ''}<span class="mute" style="font-size:11px">${esc(m[2].replace(/PK,?\s*|FK→\w+|,\s*$/g, '').trim())}</span></li>` }).join('')}</ul></div>`).join('')}</div></details>`;
 }
-function fillSql(it, setId, A, checked) {
-  return `<pre class="code fill"><code>${it.sql.split(/(\[\d+\])/).map(part => {
+/* Sơ đồ quan hệ giống đề thi: 4 bảng Người → Phiếu → Chi tiết → Món, nối 1–N */
+const ER_TONE = ['blue', 'green', 'violet', 'amber'], ER_POS = ['p', 'h', 'd', 'i'];
+function erHtml(db, lead = 'Questions 16 to 25 are based on the relational schema shown below:') {
+  const S = SCHEMAS[db];
+  if (S.tables.length !== 4) return schemaHtml(db, true);
+  return `<section class="er-wrap"><p class="er-lead">${esc(lead)}</p><div class="er" data-er>
+    ${S.tables.map(([t, ...cols], i) => `<div class="er-t er-${ER_POS[i]} tone-${ER_TONE[i]}"><b>${t}</b><table>${cols.map(c => {
+      const [name, type = ''] = c.split(/\s+/), pk = /\bPK\b/.test(c), fk = /FK/.test(c);
+      const k = pk && fk ? 'PK, FK' : pk ? 'PK' : fk ? 'FK' : /\bNULL$/.test(c) ? 'NULL' : 'NOT NULL';
+      return `<tr class="${pk ? 'pk' : ''}"><td>${pk || fk ? `<i class="${pk ? 'kp' : 'kf'}">${ic('key')}</i>` : ''}${esc(name)}</td><td>${esc(/INT|CHAR|DATE|DEC/.test(type) ? type : '')}</td><td>${k}</td></tr>` }).join('')}</table></div>`).join('')}
+    <div class="er-leg"><b>Chú thích</b><span><i class="kp">${ic('key')}</i>PK: khóa chính</span><span><i class="kf">${ic('key')}</i>FK: khóa ngoại</span><span>1 – N: một – nhiều</span></div>
+    <svg class="er-svg" aria-hidden="true"></svg></div></section>`;
+}
+function drawER() {
+  document.querySelectorAll('[data-er]').forEach(root => {
+    const svg = root.querySelector('.er-svg'), R = root.getBoundingClientRect(), box = s => { const r = root.querySelector('.er-' + s).getBoundingClientRect(); return {l: r.left - R.left, r: r.right - R.left, t: r.top - R.top, b: r.bottom - R.top} };
+    svg.setAttribute('width', R.width); svg.setAttribute('height', R.height);
+    let out = '';
+    for (const [a, b] of [['p', 'h'], ['h', 'd'], ['i', 'd']]) {  // đầu "1" ở a, đầu "N" ở b
+      const A = box(a), B = box(b); let x1, y1, x2, y2;
+      if (B.l >= A.r - 2 || A.l >= B.r - 2) { const y = (Math.max(A.t, B.t) + Math.min(A.b, B.b)) / 2, right = B.l >= A.r - 2; [x1, y1, x2, y2] = right ? [A.r, y, B.l, y] : [A.l, y, B.r, y] }
+      else { const x = (Math.max(A.l, B.l) + Math.min(A.r, B.r)) / 2, down = B.t >= A.b - 2; [x1, y1, x2, y2] = down ? [x, A.b, x, B.t] : [x, A.t, x, B.b] }
+      const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, px = -uy, py = ux;
+      out += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+      // "1": vạch ngang gần a; "N": chân chim ở b
+      out += `<line x1="${x1 + ux * 10 + px * 6}" y1="${y1 + uy * 10 + py * 6}" x2="${x1 + ux * 10 - px * 6}" y2="${y1 + uy * 10 - py * 6}"/>`;
+      out += `<line x1="${x2 - ux * 12}" y1="${y2 - uy * 12}" x2="${x2 + px * 7}" y2="${y2 + py * 7}"/><line x1="${x2 - ux * 12}" y1="${y2 - uy * 12}" x2="${x2 - px * 7}" y2="${y2 - py * 7}"/>`;
+      out += `<text x="${x1 + ux * 18 + px * 10}" y="${y1 + uy * 18 + py * 10 + 4}">1</text><text x="${x2 - ux * 20 + px * 12}" y="${y2 - uy * 20 + py * 12 + 4}">N</text>`;
+    }
+    svg.innerHTML = out;
+  });
+}
+addEventListener('resize', () => requestAnimationFrame(drawER));
+
+/* Một câu điền khuyết trình bày như đề thi: câu lệnh có [16]…, dưới là từng câu "Provide the missing words for blank [n]" */
+const fillShown = new Set(), hintOpen = new Set();
+function fillQ(it, k, F, A, checked, prac) {
+  const ns = Object.keys(it.blanks), show = checked || fillShown.has(F.id + k);
+  const code = it.sql.split(/(\[\d+\])/).map(part => {
     const m = part.match(/^\[(\d+)\]$/); if (!m) return hl(part);
-    const n = m[1], v = A[n] || '', acc = it.blanks[n];
-    const cls = checked ? (fillOk(v, acc) ? ' ok' : ' no') : v ? ' has' : '';
-    return `<label class="bk${cls}" data-bk="${n}"><b>${n}</b><input data-b="${n}" value="${esc(v)}" size="${Math.max(8, Math.min(checked ? 34 : 16, v.length + 1))}" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''} aria-label="Ô ${n}: ${esc(it.hints[n])}"></label>`;
-  }).join('')}</code></pre>`;
+    const n = m[1], st = checked ? (fillOk(A[n], it.blanks[n]) ? ' ok' : ' no') : A[n] ? ' has' : '';
+    return `<button type="button" class="mk${st}" data-mk="${n}">[${n}]</button>` }).join('');
+  return `
+  <article class="fq ${trBox(it.sql)}">
+    <div class="fq-h"><span class="fq-n">Câu ${ns[0]}–${ns[ns.length - 1]}</span>${prac ? `<span class="fq-t">${esc(FILL_TYPES[it.type].name.replace(/^Dạng \w · /, ''))}</span>` : ''}<span class="sp"></span>${trBtn(it.sql)}</div>
+    <p class="fq-q"><b>${ns[0]}. (0,3 điểm)</b> ${esc(it.en)} Fill in the marked blanks to complete the task as requested:</p>${viLine(it.vi + ' Điền vào các chỗ trống được đánh dấu để hoàn thành yêu cầu.')}
+    <pre class="code exam"><code>${code}</code></pre>
+    <ol class="fans">${ns.map((n, i) => { const acc = it.blanks[n], st = checked ? (fillOk(A[n], acc) ? 'ok' : 'no') : '';
+      return `<li class="${st}">
+        <div class="fa-l">${i ? `<b>${n}. (0,3 điểm)</b> ` : ''}Provide the missing words for blank <b class="tag">[${n}]</b>${prac && !checked ? `<button type="button" class="hint-b" data-hint="${n}">${ic('spark')}${hintOpen.has(F.id + n) ? 'Ẩn gợi ý' : 'Gợi ý'}</button>` : ''}</div>
+        ${prac && hintOpen.has(F.id + n) && !checked ? `<p class="fa-h">${esc(it.hints[n])}</p>` : ''}
+        <div class="fa-in"><input data-b="${n}" value="${esc(A[n] || '')}" placeholder="Đáp án cho ô [${n}]" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''} aria-label="Đáp án cho ô ${n}">${st ? ic(st === 'ok' ? 'check' : 'x', 'st') : ''}</div>
+        ${(prac && show) || checked ? `<p class="fa-a">${st === 'ok' ? 'Đúng.' : 'Đáp án:'} <code>${esc(acc.join('  hoặc  '))}</code></p>` : ''}</li>` }).join('')}</ol>
+    ${prac ? `<details class="fq-why"><summary>${ic('target')}Mẹo nhận dạng câu này</summary><p>${esc(it.why)}</p></details>
+    ${checked ? '' : `<button class="btn sm ghost" data-show="${k}">${ic('eye')}${show ? 'Ẩn đáp án câu này' : 'Xem đáp án câu này'}</button>`}` : ''}
+  </article>`;
+}
+/* Nối ô trong câu lệnh với ô trả lời */
+function bindFillInputs(box, save) {
+  box.querySelectorAll('input[data-b]').forEach(inp => {
+    const mk = () => box.querySelector(`[data-mk="${inp.dataset.b}"]`);
+    inp.onfocus = () => mk()?.classList.add('act'); inp.onblur = () => mk()?.classList.remove('act');
+    inp.oninput = () => { save(inp.dataset.b, inp.value); mk()?.classList.toggle('has', !!inp.value) };
+    inp.onkeydown = e => { if (e.key === 'Enter') { const all = [...box.querySelectorAll('input[data-b]')], i = all.indexOf(inp); all[i + 1]?.focus() } };
+  });
+  box.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => box.querySelector(`input[data-b="${b.dataset.mk}"]`)?.focus());
+  requestAnimationFrame(drawER);
 }
 const fillSet = id => id === 'G' ? genFill(LS.get('gseed', 1)) : FILLS.find(f => f.id === id) || FILLS[0];
 const fillStat = F => { const A = LS.get('fans', {})[F.id] || {}; let n = 0, f = 0, r = 0; F.items.forEach(it => Object.entries(it.blanks).forEach(([k, acc]) => { n++; if (A[k]) f++; if (fillOk(A[k], acc)) r++ })); return {n, f, r, chk: !!LS.get('fchk', {})[F.id]} };
@@ -396,20 +456,6 @@ function fill() {
   <div class="ph"><div class="tile tone-violet">${ic('blank')}</div><div><h1>Điền khuyết</h1><p>Phần 2 của đề: 3 câu lệnh, 10 ô, mỗi ô 0,3 điểm. Chọn một bộ, gõ vào các ô có số, rồi bấm Chấm bài.</p></div></div>
   <div id="fz"></div>`;
   fillSets();
-}
-const fillShown = new Set();   // các câu đã bấm "Xem đáp án"
-function fillItem(it, k, F, A, checked) {
-  const show = checked || fillShown.has(F.id + k), T = FILL_TYPES[it.type];
-  return `
-  <article class="fq ${trBox(it.sql)}">
-    <header class="fq-h"><span class="fq-n">${k + 1}</span><span class="fq-t">${esc(T.name.replace(/^Dạng \w · /, ''))}</span><span class="sp"></span>${trBtn(it.sql)}</header>
-    <p class="fq-q">${esc(it.en)}</p>${viLine(it.vi)}
-    <p class="fq-why">${ic('target')}${esc(it.why)}</p>
-    ${fillSql(it, F.id, A, checked)}
-    <ul class="fneed">${Object.entries(it.blanks).map(([n, acc]) => { const st = checked ? (fillOk(A[n], acc) ? 'ok' : 'no') : ''; return `
-      <li class="${st}" data-row="${n}"><b>${n}</b><span>${esc(it.hints[n])}</span>${show ? `<code>${esc(acc[0])}</code>` : ''}${st ? ic(st === 'ok' ? 'check' : 'x', 'st') : ''}</li>` }).join('')}</ul>
-    ${checked ? '' : `<button class="btn sm ghost" data-show="${k}">${ic('eye')}${show ? 'Ẩn đáp án câu này' : 'Xem đáp án câu này'}</button>`}
-  </article>`;
 }
 function fillSets() {
   const box = $('#fz'), F = fillSet(LS.get('fset', 'F1'));
@@ -422,8 +468,8 @@ function fillSets() {
       <b>${f.gen ? ic('spark') + 'Đề tự sinh' : esc(f.title.replace(/^Luyện thêm: |^Đề thật /, ''))}</b>
       <span class="fs-s">${s.chk ? `Đúng ${s.r}/${s.n} ô` : s.f ? `Đã điền ${s.f}/${s.n}` : 'Chưa làm'}</span></button>` }).join('')}</div>
   ${F.gen ? `<div class="gen-note">${ic('spark')}<div><b>Đề tự sinh trên CSDL ${esc(SCHEMAS[F.db].name)}</b><p>Đúng khung đề thật: câu 1 nối bảng + HAVING, câu 2 so ngày/năm, câu 3 đếm bằng truy vấn con. Các câu lệnh mẫu đã chạy thử trên SQL Server.</p></div><button class="btn sm pri" data-new>${ic('redo')}Tạo đề khác</button></div>` : ''}
-  ${schemaHtml(F.db)}
-  <div class="fmain">${F.items.map((it, k) => fillItem(it, k, F, A, checked)).join('')}</div>
+  ${erHtml(F.db)}
+  <div class="fmain">${F.items.map((it, k) => fillQ(it, k, F, A, checked, true)).join('')}</div>
   <div class="fbar${checked ? ' done' : ''}">
     ${checked ? `<div class="ring" style="--p:${st.r / st.n * 100};width:58px;height:58px;--c:${st.r === st.n ? 'var(--ok)' : 'var(--pri)'}"><div style="width:44px;height:44px"><b style="font-size:14px">${st.r}/${st.n}</b></div></div>
       <div class="sp"><b>${pts(st.r * .3)} / 3 điểm</b><small>${st.r === st.n ? 'Tuyệt đối. Thử thêm một đề tự sinh cho chắc tay.' : 'Ô đỏ là ô sai, đáp án đúng hiện ngay dưới câu.'}</small></div>` :
@@ -432,14 +478,9 @@ function fillSets() {
   </div>`;
   box.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { LS.set('fset', b.dataset.set); rerender() });
   box.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { const key = F.id + b.dataset.show; fillShown.has(key) ? fillShown.delete(key) : fillShown.add(key); rerender() });
-  box.querySelectorAll('input[data-b]').forEach(inp => {
-    const row = () => box.querySelector(`[data-row="${inp.dataset.b}"]`);
-    inp.onfocus = () => row()?.classList.add('act'); inp.onblur = () => row()?.classList.remove('act');
-    inp.oninput = () => { const all = LS.get('fans', {}); all[F.id] = {...(all[F.id] || {}), [inp.dataset.b]: inp.value}; LS.set('fans', all); inp.size = Math.max(8, Math.min(30, inp.value.length + 1)); inp.parentNode.classList.toggle('has', !!inp.value) };
-    inp.onkeydown = e => { if (e.key === 'Enter') { const all = [...box.querySelectorAll('input[data-b]')], i = all.indexOf(inp); (all[i + 1] || box.querySelector('[data-check]'))?.focus() } };
-  });
-  box.querySelectorAll('[data-row]').forEach(r => r.onclick = () => box.querySelector(`input[data-b="${r.dataset.row}"]`)?.focus());
-  const clear = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); [0, 1, 2].forEach(k => fillShown.delete(F.id + k)) };
+  bindFillInputs(box, (n, v) => { const all = LS.get('fans', {}); all[F.id] = {...(all[F.id] || {}), [n]: v}; LS.set('fans', all); const bar = box.querySelector('.fbar b'); if (bar && !checked) bar.textContent = `Đã điền ${fillStat(F).f}/${st.n} ô` });
+  box.querySelectorAll('[data-hint]').forEach(b => b.onclick = () => { const key = F.id + b.dataset.hint; hintOpen.has(key) ? hintOpen.delete(key) : hintOpen.add(key); rerender() });
+  const clear = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); [0, 1, 2].forEach(k => fillShown.delete(F.id + k)); hintOpen.clear() };
   box.querySelector('[data-check]')?.addEventListener('click', () => { const c = LS.get('fchk', {}); c[F.id] = 1; LS.set('fchk', c); route.keepScroll = true; route(); window.scrollTo(0, 0) });
   box.querySelector('[data-clear]').onclick = () => { clear(); rerender() };
   box.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { clear(); LS.set('gseed', Math.floor(Math.random() * 1e9)); route() });
@@ -610,8 +651,8 @@ function fullExam() {
       <div class="qhead"><div class="qtext" style="font-size:16px">${esc(q.q)}</div>${trBtn(q.id)}</div>${viLine(q.v)}
       <div class="opts${monoQ(q)}">${t.o.map((k, j) => `<button class="opt${done ? (k === q.a ? ' ok' : k === a ? ' no' : '') : (k === a ? ' sel' : '')}" data-fa="${i}:${k}" ${done ? 'disabled' : ''}><span class="L">${L[j]}</span>${optText(q, k)}${ic(k === q.a ? 'check' : 'x', 'ic')}</button>`).join('')}</div>
       ${done ? `<div class="ex${a === q.a ? '' : ' bad'}">${esc(q.e)}</div>` : ''}</div>` }).join('');
-  if (F.part === 2) body = `${schemaHtml(FS.db, true)}${FS.items.map(it => `<div class="card ${trBox(it.sql)}" style="margin-top:14px"><div class="qhead"><div class="qtext" style="font-size:16px">${esc(it.en)}</div>${trBtn(it.sql)}</div>${viLine(it.vi)}${fillSql(it, FS.id, F.fa, done)}${done ? `<div class="keyrow">${Object.entries(it.blanks).map(([n, acc]) => `<span class="${fillOk(F.fa[n], acc) ? '' : 'no'}">[${n}] ${esc(acc[0])}</span>`).join('')}</div>` : ''}</div>`).join('')}`;
-  if (F.part === 3) body = `${schemaHtml(F.db, true)}${es.map((e, k) => { const tk = F.tick[e.id] || e.rub.map(() => false); return `
+  if (F.part === 2) body = `${erHtml(FS.db)}<div class="fmain">${FS.items.map((it, k) => fillQ(it, k, FS, F.fa, done, false)).join('')}</div>`;
+  if (F.part === 3) body = `${erHtml(F.db, 'Question 26 is based on the relational schema shown below:')}${es.map((e, k) => { const tk = F.tick[e.id] || e.rub.map(() => false); return `
     <div class="card ${trBox(e.id)}" style="margin-top:14px"><div class="qmeta"><span class="pill pri">Câu 26${'abcd'[k]}</span><span class="pill">${e.pts} điểm</span></div>
       <div class="qhead"><div class="qtext" style="font-size:16px">${esc(e.en)}</div>${trBtn(e.id)}</div>${viLine(e.vi)}
       <textarea class="ans" data-ea="${e.id}" spellcheck="false" placeholder="Viết câu SQL..." ${done ? 'readonly' : ''}>${esc(F.ea[e.id] || '')}</textarea>
@@ -620,7 +661,7 @@ function fullExam() {
     `<div class="row" style="margin-top:18px">${F.part > 1 ? `<button class="btn" data-part="${F.part - 1}">${ic('left')}Phần ${F.part - 1}</button>` : ''}<span class="sp"></span>${F.part < 3 ? `<button class="btn soft" data-part="${F.part + 1}">Phần ${F.part + 1}${ic('right')}</button>` : ''}</div>`;
   app.querySelectorAll('[data-part]').forEach(b => b.onclick = () => { F.part = +b.dataset.part; save(); route() });
   app.querySelectorAll('[data-fa]').forEach(b => b.onclick = () => { const [i, k] = b.dataset.fa.split(':').map(Number); F.ans[i] = k; save(); b.parentNode.querySelectorAll('.opt').forEach(o => o.classList.toggle('sel', o === b)) });
-  app.querySelectorAll('input[data-b]').forEach(inp => inp.oninput = () => { F.fa[inp.dataset.b] = inp.value; save() });
+  if (F.part === 2) bindFillInputs(app, (n, v) => { F.fa[n] = v; save() });
   app.querySelectorAll('[data-ea]').forEach(t => t.oninput = () => { F.ea[t.dataset.ea] = t.value; save() });
   app.querySelectorAll('[data-ft]').forEach(c => c.onchange = () => { const [id, j] = c.dataset.ft.split(':'); const e = ES[id]; const t = (F.tick[id] || e.rub.map(() => false)).slice(); t[+j] = c.checked; F.tick[id] = t; save(); logFx(F, p1, p2, p3); rerender() });
   const sub = app.querySelector('[data-submit]'); if (sub) sub.onclick = () => { if (confirm('Nộp bài thi thử?')) submitFx() };
