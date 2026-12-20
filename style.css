@@ -625,3 +625,4 @@ pre.code.exam{white-space:pre-wrap;font-size:14.5px;line-height:2.1;font-weight:
 }
 .fq-n{width:auto;padding:0 10px;font-size:13px;white-space:nowrap}
 @media (max-width:860px){.gen-note{flex-direction:column;align-items:stretch;gap:10px}.gen-note>svg{display:none}}
+.fq-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}.fq-act .fq-why{margin:0 0 0 auto}.fneed li{cursor:default}

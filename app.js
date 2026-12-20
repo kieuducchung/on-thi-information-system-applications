@@ -418,35 +418,28 @@ addEventListener('resize', () => requestAnimationFrame(drawER));
 /* Một câu điền khuyết trình bày như đề thi: câu lệnh có [16]…, dưới là từng câu "Provide the missing words for blank [n]" */
 const fillShown = new Set(), hintOpen = new Set();
 function fillQ(it, k, F, A, checked, prac) {
-  const ns = Object.keys(it.blanks), show = checked || fillShown.has(F.id + k);
+  const ns = Object.keys(it.blanks), show = checked || fillShown.has(F.id + k), hint = prac && !checked && hintOpen.has(F.id + k);
   const code = it.sql.split(/(\[\d+\])/).map(part => {
     const m = part.match(/^\[(\d+)\]$/); if (!m) return hl(part);
-    const n = m[1], st = checked ? (fillOk(A[n], it.blanks[n]) ? ' ok' : ' no') : A[n] ? ' has' : '';
-    return `<button type="button" class="mk${st}" data-mk="${n}">[${n}]</button>` }).join('');
+    const n = m[1], v = A[n] || '', st = checked ? (fillOk(v, it.blanks[n]) ? ' ok' : ' no') : v ? ' has' : '';
+    return `<label class="bk${st}"><b>${n}</b><input data-b="${n}" value="${esc(v)}" size="${Math.max(8, Math.min(checked ? 34 : 18, v.length + 1))}" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''} aria-label="Ô ${n}"></label>` }).join('');
   return `
   <article class="fq ${trBox(it.sql)}">
     <div class="fq-h"><span class="fq-n">Câu ${ns[0]}–${ns[ns.length - 1]}</span>${prac ? `<span class="fq-t">${esc(FILL_TYPES[it.type].name.replace(/^Dạng \w · /, ''))}</span>` : ''}<span class="sp"></span>${trBtn(it.sql)}</div>
-    <p class="fq-q"><b>${ns[0]}. (0,3 điểm)</b> ${esc(it.en)} Fill in the marked blanks to complete the task as requested:</p>${viLine(it.vi + ' Điền vào các chỗ trống được đánh dấu để hoàn thành yêu cầu.')}
-    <pre class="code exam"><code>${code}</code></pre>
-    <ol class="fans">${ns.map((n, i) => { const acc = it.blanks[n], st = checked ? (fillOk(A[n], acc) ? 'ok' : 'no') : '';
-      return `<li class="${st}">
-        <div class="fa-l">${i ? `<b>${n}. (0,3 điểm)</b> ` : ''}Provide the missing words for blank <b class="tag">[${n}]</b>${prac && !checked ? `<button type="button" class="hint-b" data-hint="${n}">${ic('spark')}${hintOpen.has(F.id + n) ? 'Ẩn gợi ý' : 'Gợi ý'}</button>` : ''}</div>
-        ${prac && hintOpen.has(F.id + n) && !checked ? `<p class="fa-h">${esc(it.hints[n])}</p>` : ''}
-        <div class="fa-in"><input data-b="${n}" value="${esc(A[n] || '')}" placeholder="Đáp án cho ô [${n}]" autocomplete="off" spellcheck="false" ${checked ? 'readonly' : ''} aria-label="Đáp án cho ô ${n}">${st ? ic(st === 'ok' ? 'check' : 'x', 'st') : ''}</div>
-        ${(prac && show) || checked ? `<p class="fa-a">${st === 'ok' ? 'Đúng.' : 'Đáp án:'} <code>${esc(acc.join('  hoặc  '))}</code></p>` : ''}</li>` }).join('')}</ol>
-    ${prac ? `<details class="fq-why"><summary>${ic('target')}Mẹo nhận dạng câu này</summary><p>${esc(it.why)}</p></details>
-    ${checked ? '' : `<button class="btn sm ghost" data-show="${k}">${ic('eye')}${show ? 'Ẩn đáp án câu này' : 'Xem đáp án câu này'}</button>`}` : ''}
+    <p class="fq-q"><b>${ns[0]}–${ns[ns.length - 1]}. (0,3 điểm mỗi ô)</b> ${esc(it.en)} Fill in the marked blanks to complete the task as requested:</p>${viLine(it.vi + ' Điền vào các chỗ trống được đánh dấu để hoàn thành yêu cầu.')}
+    <pre class="code fill"><code>${code}</code></pre>
+    ${hint || show ? `<ul class="fneed">${ns.map(n => { const acc = it.blanks[n], st = checked ? (fillOk(A[n], acc) ? 'ok' : 'no') : '';
+      return `<li class="${st}"><b>${n}</b><span>${hint || (prac && !checked) ? esc(it.hints[n]) : st === 'ok' ? 'Đúng' : 'Đáp án đúng'}</span>${show ? `<code>${esc(acc[0])}</code>` : ''}${st ? ic(st === 'ok' ? 'check' : 'x', 'st') : ''}</li>` }).join('')}</ul>` : ''}
+    ${prac ? `<div class="fq-act">${checked ? '' : `<button class="btn sm ghost" data-hint="${k}">${ic('spark')}${hint ? 'Ẩn gợi ý' : 'Gợi ý từng ô'}</button><button class="btn sm ghost" data-show="${k}">${ic('eye')}${show ? 'Ẩn đáp án' : 'Xem đáp án'}</button>`}
+      <details class="fq-why"><summary>${ic('target')}Mẹo nhận dạng câu này</summary><p>${esc(it.why)}</p></details></div>` : ''}
   </article>`;
 }
 /* Nối ô trong câu lệnh với ô trả lời */
 function bindFillInputs(box, save) {
   box.querySelectorAll('input[data-b]').forEach(inp => {
-    const mk = () => box.querySelector(`[data-mk="${inp.dataset.b}"]`);
-    inp.onfocus = () => mk()?.classList.add('act'); inp.onblur = () => mk()?.classList.remove('act');
-    inp.oninput = () => { save(inp.dataset.b, inp.value); mk()?.classList.toggle('has', !!inp.value) };
+    inp.oninput = () => { save(inp.dataset.b, inp.value); inp.size = Math.max(8, Math.min(34, inp.value.length + 1)); inp.parentNode.classList.toggle('has', !!inp.value) };
     inp.onkeydown = e => { if (e.key === 'Enter') { const all = [...box.querySelectorAll('input[data-b]')], i = all.indexOf(inp); all[i + 1]?.focus() } };
   });
-  box.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => box.querySelector(`input[data-b="${b.dataset.mk}"]`)?.focus());
   requestAnimationFrame(drawER);
 }
 const fillSet = id => id === 'G' ? genFill(LS.get('gseed', 1)) : FILLS.find(f => f.id === id) || FILLS[0];
