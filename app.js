@@ -123,7 +123,7 @@ function route() {
   clearInterval(timer);
   const [a = '', b, c] = location.hash.replace(/^#\/?/, '').split('/');
   shell(a);
-  const r = {'': home, 'trac-nghiem': () => quiz(b), 'dien-khuyet': fill, 'tu-luan': () => b === 'dang' ? dang(c) : b ? essay(b) : essays(), 'thi-thu': fullExam}[a] || home;
+  const r = {'': home, 'trac-nghiem': () => quiz(b), 'dien-khuyet': () => b === 'hoc' ? fillLearn() : fill(), 'tu-luan': () => b === 'dang' ? dang(c) : b ? essay(b) : essays(), 'thi-thu': fullExam}[a] || home;
   r();
   if (!route.keepScroll) window.scrollTo(0, 0);
   route.keepScroll = false;
@@ -455,6 +455,7 @@ function fillSets() {
   const A = (LS.get('fans', {})[F.id]) || {}, st = fillStat(F), checked = st.chk;
   const sets = FILLS.concat([{id: 'G', title: 'Đề tự sinh', gen: true}]);
   box.innerHTML = `
+  <a class="learn-cta" href="#/dien-khuyet/hoc"><span class="tile tone-amber">${ic('book')}</span><span><b>Mới bắt đầu? Học cách làm 3 khuôn của đề</b><small>Bấm từng ô để thấy đáp án lấy ở đâu: câu đề, câu lệnh hay sơ đồ bảng. Kèm 15 từ tiếng Anh cần biết.</small></span><span class="btn sm pri">Học ngay${ic('right')}</span></a>
   <div class="fsets hscroll">${sets.map(f => { const s = f.gen ? fillStat(fillSet('G')) : fillStat(f); return `
     <button class="fset${f.id === F.id ? ' on' : ''}${f.gen ? ' gen' : ''}" data-set="${f.id}">
       <span class="fs-k">${f.real ? 'Đề thi thật' : f.gen ? 'Mỗi lần một đề mới' : 'Luyện thêm'}</span>
@@ -474,7 +475,7 @@ function fillSets() {
   bindFillInputs(box, (n, v) => { const all = LS.get('fans', {}); all[F.id] = {...(all[F.id] || {}), [n]: v}; LS.set('fans', all); const bar = box.querySelector('.fbar b'); if (bar && !checked) bar.textContent = `Đã điền ${fillStat(F).f}/${st.n} ô` });
   box.querySelectorAll('[data-hint]').forEach(b => b.onclick = () => { const key = F.id + b.dataset.hint; hintOpen.has(key) ? hintOpen.delete(key) : hintOpen.add(key); rerender() });
   const clear = () => { const all = LS.get('fans', {}); delete all[F.id]; LS.set('fans', all); const c = LS.get('fchk', {}); delete c[F.id]; LS.set('fchk', c); [0, 1, 2].forEach(k => fillShown.delete(F.id + k)); hintOpen.clear() };
-  box.querySelector('[data-check]')?.addEventListener('click', () => { const c = LS.get('fchk', {}); c[F.id] = 1; LS.set('fchk', c); route.keepScroll = true; route(); window.scrollTo(0, 0) });
+  box.querySelector('[data-check]')?.addEventListener('click', () => { const c = LS.get('fchk', {}); c[F.id] = 1; LS.set('fchk', c); if (F.gen) { const s2 = fillStat(F); LS.set('gstreak', s2.r === s2.n ? LS.get('gstreak', 0) + 1 : 0) } route.keepScroll = true; route(); window.scrollTo(0, 0) });
   box.querySelector('[data-clear]').onclick = () => { clear(); rerender() };
   box.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { clear(); LS.set('gseed', Math.floor(Math.random() * 1e9)); route() });
 }
